@@ -109,6 +109,8 @@ fun Root(
     repo: Repo,
     windowWidth: WindowWidthSizeClass,
     initialToken: String?,
+    retiredNotice: String?,
+    onRetiredNoticeHandled: () -> Unit,
     pendingOpen: String?,
     pendingId: String?,
     onPendingHandled: () -> Unit,
@@ -120,7 +122,7 @@ fun Root(
     var showRegister by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
 
-    // 桌面图标跟随所选战队（mmr/yfd/default）
+    // 桌面图标跟随所选战队（mmr/default；yfd 仅为老用户升级兼容保留）
     LaunchedEffect(serverId) {
         AppIconManager.applyForServer(context, serverId)
     }
@@ -168,7 +170,12 @@ fun Root(
                 store = store,
                 repo = repo,
                 initialServerId = serverId,
-                onLoggedIn = { showRegister = false },
+                notice = retiredNotice,
+                onLoggedIn = {
+                    showRegister = false
+                    // 登录成功后清掉一次性提示，避免以后每次退出登录都再次出现
+                    onRetiredNoticeHandled()
+                },
                 onGoRegister = { showRegister = true },
             )
         }

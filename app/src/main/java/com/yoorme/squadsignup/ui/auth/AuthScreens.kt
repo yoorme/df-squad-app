@@ -17,6 +17,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,12 +39,13 @@ import com.yoorme.squadsignup.core.Servers
 import com.yoorme.squadsignup.ui.components.PrefixedInput
 import kotlinx.coroutines.launch
 
-// 登录页：顶部选择战队（MMR / YFD），输入 昵称 或 前缀+昵称
+// 登录页：顶部选择战队，输入 昵称 或 前缀+昵称
 @Composable
 fun LoginScreen(
     store: SessionStore,
     repo: Repo,
     initialServerId: String?,
+    notice: String? = null,
     onLoggedIn: () -> Unit,
     onGoRegister: () -> Unit,
 ) {
@@ -66,6 +68,22 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        // 站点下线等一次性提示（仅显示在登录页）
+        notice?.let {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    it,
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
         Text("三角洲行动战队管理", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
         Text("战队内部系统", style = MaterialTheme.typography.bodyMedium,

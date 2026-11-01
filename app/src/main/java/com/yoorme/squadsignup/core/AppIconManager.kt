@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 
 // 按战队切换桌面启动图标：通过启停 activity-alias 实现
-// （MMR → ic_mmr，YFD → ic_yfd，未选择 → 默认图标）
+// （MMR → ic_mmr，未选择/未登记 → 默认图标）
+// "yfd" 条目与 MainYfd 别名保留：YFD 站点已下线，但老用户设备上该别名可能仍处于
+// 启用状态，保留它才能在启动迁移时被正确禁用，避免出现两个桌面入口。
 object AppIconManager {
 
     private val ALIASES = linkedMapOf(

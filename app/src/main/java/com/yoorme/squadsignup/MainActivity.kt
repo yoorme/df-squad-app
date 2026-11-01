@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.yoorme.squadsignup.core.Repo
+import com.yoorme.squadsignup.core.Servers
 import com.yoorme.squadsignup.core.SessionStore
 import com.yoorme.squadsignup.core.ThemeMode
 import com.yoorme.squadsignup.notify.Notifier
@@ -31,6 +32,8 @@ class MainActivity : ComponentActivity() {
     // 会话首读结果：作为 Root 里 token 状态的初值，避免已登录用户冷启动先闪一下登录页
     private val initialToken = mutableStateOf<String?>(null)
     private val sessionReady = mutableStateOf(false)
+    // 已下线站点（如 YFD）升级提示：启动时清掉旧会话并展示一次
+    private val retiredNotice = mutableStateOf<String?>(null)
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,9 +52,22 @@ class MainActivity : ComponentActivity() {
             themeMode.value = runCatching {
                 withTimeout(2000) { store.themeMode.first() }
             }.getOrDefault(ThemeMode.DEFAULT)
-            initialToken.value = runCatching {
-                withTimeout(2000) { store.token.first() }
+
+            // 老版本升级：本地 serverId 可能指向已下线站点（如 YFD）。
+            // 若不处理，旧 token 会带着新默认站点（MMR）的 baseUrl 发出并 401，
+            // 且登录页会因 serverId 不匹配而没有任何战队被选中。
+            val storedServer = runCatching {
+                withTimeout(2000) { store.serverId.first() }
             }.getOrNull()
+            if (storedServer != null && Servers.ALL.none { it.id == storedServer }) {
+                runCatching { store.clear() }
+                runCatching { store.setServer(Servers.ALL.first().id) }
+                retiredNotice.value = "「${Servers.RETIRED[storedServer] ?: "原战队站点"}」站点已下线，请重新选择战队登录"
+            } else {
+                initialToken.value = runCatching {
+                    withTimeout(2000) { store.token.first() }
+                }.getOrNull()
+            }
             sessionReady.value = true
         }
 
@@ -63,6 +79,8 @@ class MainActivity : ComponentActivity() {
                     repo = repo,
                     windowWidth = windowSizeClass.widthSizeClass,
                     initialToken = initialToken.value,
+                    retiredNotice = retiredNotice.value,
+                    onRetiredNoticeHandled = { retiredNotice.value = null },
                     pendingOpen = pendingOpen.value,
                     pendingId = pendingId.value,
                     onPendingHandled = {
