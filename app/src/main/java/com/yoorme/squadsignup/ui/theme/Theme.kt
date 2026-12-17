@@ -5,8 +5,10 @@ import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -15,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.yoorme.squadsignup.core.ThemeMode
 
 // ============ 默认配色（品牌色） ============
@@ -97,6 +100,15 @@ internal val DarkColors = darkColorScheme(
     scrim = Color(0xFF000000),
 )
 
+// M3 形状令牌：与网站 globals.css 的 --md-sys-shape-corner-* 一致（4 / 8 / 12 / 16 / 28）
+private val SquadShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
+
 /** 动态取色（跟随壁纸）仅 Android 12+ 可用 */
 val dynamicColorSupported: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -115,7 +127,11 @@ fun SquadTheme(
         darkTheme -> DarkColors
         else -> LightColors
     }
-    MaterialTheme(colorScheme = animateColorScheme(target), content = content)
+    MaterialTheme(
+        colorScheme = animateColorScheme(target),
+        shapes = SquadShapes,
+        content = content,
+    )
 }
 
 /**
