@@ -6,20 +6,27 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
@@ -28,10 +35,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationItemIconPosition
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
@@ -45,8 +49,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.yoorme.squadsignup.core.Repo
@@ -101,27 +108,22 @@ internal fun MainTabs(
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Surface(
+                    SquadNavBar(
+                        selectedTab = tab,
+                        onSelect = { tab = it },
+                        floating = true,
                         modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        shadowElevation = 6.dp,
-                    ) {
-                        ShortNavigationBar(
-                            containerColor = Color.Transparent,
-                            windowInsets = WindowInsets(0, 0, 0, 0),
-                        ) {
-                            MainTabItems(selectedTab = tab, onSelect = { tab = it })
-                        }
-                    }
+                    )
                 }
             } else {
-                // M3 Expressive 短导航栏（贴底样式）：选中项展开为「图标 + 文字」胶囊；
-                // 背景延伸到屏幕底部，内容（含横向）让出导航栏与系统手势指示条区域
-                ShortNavigationBar(windowInsets = bottomBarInsets) {
-                    MainTabItems(selectedTab = tab, onSelect = { tab = it })
-                }
+                // 贴底样式：背景延伸到屏幕底部，内容让出导航栏与系统手势指示条区域
+                SquadNavBar(
+                    selectedTab = tab,
+                    onSelect = { tab = it },
+                    floating = false,
+                    contentInsets = bottomBarInsets,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
     ) { padding ->
@@ -230,23 +232,108 @@ internal fun MainTabs(
     }
 }
 
-// 底部导航的四个页签：悬浮胶囊与贴底短导航栏两种样式共用同一套 item 定义
+/**
+ * 底部导航栏（悬浮胶囊 / 贴底两种形态共用）。
+ * 用普通 Row + 等分 weight 自绘 M3 Expressive 短导航栏外观（选中项为「图标 + 文字」胶囊），
+ * 不依赖 material3 ShortNavigationBar 的自定义测量策略。
+ */
 @Composable
-private fun MainTabItems(selectedTab: Int, onSelect: (Int) -> Unit) {
-    listOf(
-        Triple("赛事", Icons.Default.EmojiEvents, 0),
-        Triple("公告", Icons.Default.Campaign, 1),
-        Triple("成员", Icons.Default.Groups, 2),
-        Triple("我的", Icons.Default.Person, 3),
-    ).forEach { (label, icon, index) ->
-        val selected = selectedTab == index
-        ShortNavigationBarItem(
-            selected = selected,
-            onClick = { onSelect(index) },
-            icon = { Icon(icon, contentDescription = label) },
-            label = { Text(label) },
-            iconPosition = if (selected) NavigationItemIconPosition.Start
-            else NavigationItemIconPosition.Top,
-        )
+private fun SquadNavBar(
+    selectedTab: Int,
+    onSelect: (Int) -> Unit,
+    floating: Boolean,
+    modifier: Modifier = Modifier,
+    contentInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+) {
+    Surface(
+        modifier = modifier,
+        shape = if (floating) CircleShape else RectangleShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = if (floating) 6.dp else 0.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(contentInsets)
+                .height(64.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SquadNavItem("赛事", Icons.Default.EmojiEvents, 0, selectedTab, onSelect, Modifier.weight(1f))
+            SquadNavItem("公告", Icons.Default.Campaign, 1, selectedTab, onSelect, Modifier.weight(1f))
+            SquadNavItem("成员", Icons.Default.Groups, 2, selectedTab, onSelect, Modifier.weight(1f))
+            SquadNavItem("我的", Icons.Default.Person, 3, selectedTab, onSelect, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SquadNavItem(
+    label: String,
+    icon: ImageVector,
+    index: Int,
+    selectedTab: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selected = selectedTab == index
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(CircleShape)
+            .selectable(
+                selected = selected,
+                onClick = { onSelect(index) },
+                role = Role.Tab,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            // 选中：胶囊指示器内「图标 + 文字」（M3 Expressive 短导航栏选中形态）
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        } else {
+            // 未选中：图标在上、文字在下
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
     }
 }

@@ -61,6 +61,13 @@ android {
     packaging {
         resources.excludes += "META-INF/{AL2.0,LGPL2.1}"
     }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // 极光 SDK 的 jar 是老字节码（缺 stackmap），Robolectric 在构造清单里的接收器时
+        // 会被 JVM 校验拒绝；单元测试 JVM 关闭字节码校验以绕开（仅测试进程生效）。
+        unitTests.all { it.jvmArgs("-Xverify:none") }
+    }
 }
 
 dependencies {
@@ -92,4 +99,10 @@ dependencies {
     implementation("com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // 单元测试（Robolectric 上跑 Compose UI 测试，验证底栏布局等）
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
