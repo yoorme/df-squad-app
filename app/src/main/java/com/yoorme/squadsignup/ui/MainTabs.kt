@@ -203,18 +203,6 @@ internal fun MainTabs(
                     onOpenUsers = { navController.navigate("adminUsers") },
                     onOpenInvitations = { navController.navigate("adminInvites") },
                     onOpenTags = { navController.navigate("adminTags") },
-                    onSwitchServer = {
-                        scope.launch {
-                            // 切换战队即退出当前登录（不同站点账号体系独立）
-                            // 先向旧站点解绑推送设备（此时 store 仍指向旧站点/旧 token），
-                            // 否则旧战队账号的推送会继续发到本机
-                            runCatching {
-                                repo.unregisterDevice(PushManager.registrationId(context))
-                            }
-                            // DataStore 写失败不应崩溃，最多这次没清干净
-                            runCatching { store.clear() }
-                        }
-                    },
                     onLogout = {
                         scope.launch {
                             // 先解绑推送设备，再清除本地会话

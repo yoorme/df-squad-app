@@ -66,7 +66,6 @@ fun MeScreen(
     onOpenUsers: () -> Unit,
     onOpenInvitations: () -> Unit,
     onOpenTags: () -> Unit,
-    onSwitchServer: () -> Unit,
     onLogout: () -> Unit,
     refreshToken: Int,
 ) {
@@ -199,8 +198,6 @@ fun MeScreen(
                 MenuRow("通知设置", "新比赛 / 临近提醒 / 公告", onOpenNotificationSettings)
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 MenuRow("外观", "主题色 / 动态取色", onOpenAppearance)
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                MenuRow("切换战队站点", null, onSwitchServer)
                 if (session?.isAdmin == true) {
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     MenuRow("用户管理", null, onOpenUsers)
