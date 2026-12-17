@@ -1,6 +1,7 @@
 package com.yoorme.squadsignup.ui.components
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.ExperimentalActivityApi
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,12 +41,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import kotlinx.coroutines.CancellationException
 
 /**
  * 全屏图片查看：拖动平移、双指捏合缩放（1x–5x）、双击复位。
  * 左上角 ✕ 退出、右上角 ⬇ 保存到相册（毛玻璃圆形按钮）。
- * 系统返回键由 BackHandler 处理（晚于页面注册，优先于导航返回）。
+ * 系统返回：预测式返回（PredictiveBackHandler）——手势进行中画面随进度缩小淡出，
+ * 完成后退出全屏，取消则回弹。
  */
+@OptIn(ExperimentalActivityApi::class)
 @Composable
 fun FullScreenImageViewer(
     url: String,
@@ -55,6 +59,7 @@ fun FullScreenImageViewer(
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var backProgress by remember { mutableFloatStateOf(0f) }
 
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         val next = (scale * zoomChange).coerceIn(1f, 5f)
@@ -62,11 +67,27 @@ fun FullScreenImageViewer(
         offset = if (next <= 1f) Offset.Zero else offset + panChange
     }
 
-    BackHandler(onBack = onDismiss)
+    PredictiveBackHandler(enabled = true) { progress ->
+        try {
+            progress.collect { event -> backProgress = event.progress }
+            onDismiss()
+        } catch (e: CancellationException) {
+            // 手势取消：回弹
+            backProgress = 0f
+            throw e
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                // 预测式返回进度 → 缩小并淡出，露出下层页面
+                val p = backProgress.coerceIn(0f, 1f)
+                scaleX = 1f - 0.08f * p
+                scaleY = 1f - 0.08f * p
+                alpha = 1f - 0.35f * p
+            }
             .background(Color.Black)
             .clipToBounds(),
     ) {

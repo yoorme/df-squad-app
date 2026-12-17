@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -559,6 +560,9 @@ fun AnnouncementEditScreen(
     // 本次编辑中已上传、尚未保存的图片：离开页面时清理，避免残留在服务器 tmp 目录
     var sessionUploads by remember { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember { mutableStateOf(announcementId != null) }
+    // 编辑已有公告时详情加载失败：不展示空白表单，避免用户误以为内容为空而覆盖原公告
+    var loadFailed by remember { mutableStateOf(false) }
+    var reloadKey by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var uploading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -566,30 +570,35 @@ fun AnnouncementEditScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    /** 离开编辑页：未保存时在应用级作用域里清理本次上传的 tmp 图片（保存成功则服务端已迁移，无需删） */
-    fun leave(saved: Boolean) {
-        val orphans = if (saved) emptyList() else sessionUploads
-        sessionUploads = emptyList()
-        if (orphans.isNotEmpty()) {
-            SquadApp.appScope.launch {
-                for (p in orphans) runCatching { repo.deleteUpload(p) }
+    // 离开编辑页（保存成功 / 点取消 / 系统返回 / 预测式返回手势）时清理本次未保存的上传：
+    // 保存成功分支会先清空 sessionUploads，因此这里只处理「没保存就离开」的 tmp 图。
+    // 放在 onDispose 里，系统返回交给 NavHost 的预测式返回预览（不再抢占手势）。
+    DisposableEffect(Unit) {
+        onDispose {
+            val orphans = sessionUploads
+            sessionUploads = emptyList()
+            if (orphans.isNotEmpty()) {
+                SquadApp.appScope.launch {
+                    for (p in orphans) runCatching { repo.deleteUpload(p) }
+                }
             }
         }
-        onDone()
     }
 
-    // 系统返回键同样走清理逻辑；保存进行中不响应，避免打断已发出的请求
-    BackHandler { if (!saving) leave(saved = false) }
+    // 保存进行中屏蔽返回（含预测式手势），避免打断已发出的保存请求
+    BackHandler(enabled = saving) { }
 
-    LaunchedEffect(announcementId) {
+    LaunchedEffect(announcementId, reloadKey) {
         if (announcementId != null) {
             try {
                 val d = repo.announcementDetail(announcementId)
                 title = d.title
                 content = d.contentMarkdown
                 images = d.images.sortedBy { it.sortOrder }.map { it.path }
+                loadFailed = false
             } catch (e: Exception) {
                 error = e.message
+                loadFailed = true
             } finally {
                 loading = false
             }
@@ -646,7 +655,7 @@ fun AnnouncementEditScreen(
                 title = { Text(if (announcementId == null) "发布公告" else "编辑公告") },
                 navigationIcon = {
                     androidx.compose.material3.IconButton(
-                        onClick = { if (!saving) leave(saved = false) },
+                        onClick = { if (!saving) onDone() },
                     ) {
                         androidx.compose.material3.Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
@@ -669,6 +678,15 @@ fun AnnouncementEditScreen(
         ) {
             if (loading) {
                 LoadingBox()
+            } else if (loadFailed) {
+                ErrorBox(
+                    message = error ?: "加载失败",
+                    retry = {
+                        loading = true
+                        error = null
+                        reloadKey++
+                    },
+                )
             } else {
                 LabeledTextField("标题", title, { title = it })
                 Column {
@@ -775,8 +793,9 @@ fun AnnouncementEditScreen(
                             try {
                                 if (announcementId == null) repo.createAnnouncement(title.trim(), content, images)
                                 else repo.updateAnnouncement(announcementId, title.trim(), content, images)
-                                // 保存成功：服务端已把 tmp 图迁移到正式目录，无需清理
-                                leave(saved = true)
+                                // 保存成功：服务端已把 tmp 图迁移到正式目录，清空跟踪列表避免 onDispose 误删
+                                sessionUploads = emptyList()
+                                onDone()
                             } catch (_: AuthRequiredException) {
                                 // 会话失效：Repo 已清本地会话，界面会自动回登录页
                             } catch (e: ApiException) {

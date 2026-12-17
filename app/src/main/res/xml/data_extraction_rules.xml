@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+：云备份与设备迁移都排除会话 DataStore（登录 token 属于凭据，不随备份走） -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="datastore/squad_session.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="datastore/squad_session.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

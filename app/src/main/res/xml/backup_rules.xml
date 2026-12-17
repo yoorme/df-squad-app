@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 及以下：排除会话 DataStore（含登录 token），不随系统备份/迁移带走 -->
+<full-backup-content>
+    <exclude domain="file" path="datastore/squad_session.preferences_pb" />
+</full-backup-content>

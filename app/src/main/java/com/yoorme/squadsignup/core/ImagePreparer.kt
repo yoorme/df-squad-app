@@ -10,6 +10,8 @@ import android.net.Uri
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
@@ -28,23 +30,29 @@ object ImagePreparer {
     private const val QUALITY = 85
     private const val QUALITY_FALLBACK = 78
 
-    /** 返回 (可上传字节, MIME)；失败时 Result 携带可直接展示的中文原因 */
-    fun prepare(context: Context, uri: Uri): Result<Pair<ByteArray, String>> = try {
-        val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-        val raw = context.contentResolver.openInputStream(uri)
-            ?.use { readAtMost(it, MAX_UPLOAD_BYTES + 1) }
-            ?: return Result.failure(IllegalArgumentException("无法读取所选图片"))
-        if (raw.size <= MAX_UPLOAD_BYTES) {
-            Result.success(raw to mime)
-        } else if (mime.contains("gif", true)) {
-            // 动图无法用位图压缩（只会保留第一帧），明确拒绝而不是悄悄毁掉动图
-            Result.failure(IllegalArgumentException("GIF 超过 5MB 且无法自动压缩，请换一张"))
-        } else {
-            Result.success(compress(context, uri) to "image/jpeg")
+    /**
+     * 返回 (可上传字节, MIME)；失败时 Result 携带可直接展示的中文原因。
+     * 解码/缩放/压缩都放到 Default 线程，避免大图处理阻塞主线程（ANR 风险）。
+     */
+    suspend fun prepare(context: Context, uri: Uri): Result<Pair<ByteArray, String>> =
+        withContext(Dispatchers.Default) {
+            try {
+                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                val raw = context.contentResolver.openInputStream(uri)
+                    ?.use { readAtMost(it, MAX_UPLOAD_BYTES + 1) }
+                    ?: return@withContext Result.failure(IllegalArgumentException("无法读取所选图片"))
+                if (raw.size <= MAX_UPLOAD_BYTES) {
+                    Result.success(raw to mime)
+                } else if (mime.contains("gif", true)) {
+                    // 动图无法用位图压缩（只会保留第一帧），明确拒绝而不是悄悄毁掉动图
+                    Result.failure(IllegalArgumentException("GIF 超过 5MB 且无法自动压缩，请换一张"))
+                } else {
+                    Result.success(compress(context, uri) to "image/jpeg")
+                }
+            } catch (e: Exception) {
+                Result.failure(IllegalArgumentException("处理图片失败：${e.message ?: "未知错误"}"))
+            }
         }
-    } catch (e: Exception) {
-        Result.failure(IllegalArgumentException("处理图片失败：${e.message ?: "未知错误"}"))
-    }
 
     /** 最多读 limit 字节：用于判断是否超限，避免把超大文件整个读进内存 */
     private fun readAtMost(stream: InputStream, limit: Int): ByteArray {
