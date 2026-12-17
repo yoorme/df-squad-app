@@ -16,10 +16,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -313,15 +318,22 @@ private fun MainTabs(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    // 底部系统 inset：导航栏 ∪ 强制系统手势区（全面屏手势的系统指示条所在区域）。
+    // 手势导航下部分机型 navigationBars 不含指示条高度、只有 mandatorySystemGestures 有值；
+    // 取并集确保底栏（悬浮胶囊与贴底样式）都不压到系统手势指示条、不占用其手势区。
+    val bottomBarInsets = WindowInsets.navigationBars.union(
+        WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)
+    )
+
     Scaffold(
         bottomBar = {
             if (floatingBar) {
-                // M3 Expressive 悬浮胶囊底栏：圆角 + 阴影，四周留白并避开系统手势区；
+                // M3 Expressive 悬浮胶囊底栏：圆角 + 阴影，四周留白并避开系统手势指示条；
                 // Scaffold 仍按该槽位高度给页面内容预留底部内边距（内容让位）
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(bottomBarInsets)
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -341,8 +353,9 @@ private fun MainTabs(
                     }
                 }
             } else {
-                // M3 Expressive 短导航栏（贴底样式）：选中项展开为「图标 + 文字」胶囊
-                ShortNavigationBar {
+                // M3 Expressive 短导航栏（贴底样式）：选中项展开为「图标 + 文字」胶囊；
+                // 背景延伸到屏幕底部，内容（含横向）让出导航栏与系统手势指示条区域
+                ShortNavigationBar(windowInsets = bottomBarInsets) {
                     MainTabItems(selectedTab = tab, onSelect = { tab = it })
                 }
             }
