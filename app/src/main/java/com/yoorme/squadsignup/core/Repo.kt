@@ -16,7 +16,7 @@ class Repo(private val store: SessionStore) {
     private suspend fun api(): SquadApi {
         val server = store.currentServer()
         if (server != cachedServer || cachedApi == null) {
-            cachedApi = ApiClient.build(server) { store.currentToken() }
+            cachedApi = ApiClient.build(server) { store.tokenSnapshot() }
             cachedServer = server
         }
         return cachedApi!!

@@ -64,8 +64,9 @@ class MainActivity : ComponentActivity() {
                 runCatching { store.setServer(Servers.ALL.first().id) }
                 retiredNotice.value = "「${Servers.RETIRED[storedServer] ?: "原战队站点"}」站点已下线，请重新选择战队登录"
             } else {
+                // currentToken() 同时预热 SessionStore 的 token 内存快照（拦截器同步读取）
                 initialToken.value = runCatching {
-                    withTimeout(2000) { store.token.first() }
+                    withTimeout(2000) { store.currentToken() }
                 }.getOrNull()
             }
             sessionReady.value = true

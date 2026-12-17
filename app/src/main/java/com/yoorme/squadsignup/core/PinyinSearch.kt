@@ -2,6 +2,7 @@ package com.yoorme.squadsignup.core
 
 import android.icu.text.Transliterator
 import android.os.Build
+import android.util.LruCache
 import androidx.annotation.RequiresApi
 import java.text.Normalizer
 
@@ -18,9 +19,26 @@ import java.text.Normalizer
  */
 object PinyinSearch {
 
+    // Transliterator 非线程安全；当前只在主线程的成员搜索过滤中调用。
+    // 懒加载：避免每次查询都 getInstance（首次调用时创建，之后复用）。
+    private var hanLatin: Transliterator? = null
+    private var hanLatinReady = false
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun transliterator(): Transliterator? {
+        if (!hanLatinReady) {
+            hanLatin = runCatching { Transliterator.getInstance("Han-Latin") }.getOrNull()
+            hanLatinReady = true
+        }
+        return hanLatin
+    }
+
+    // 过滤时每次按键都会对所有成员调用 pinyin()：按原文缓存结果（LruCache 线程安全）
+    private val pinyinCache = LruCache<String, String>(128)
+
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun icuTransliterate(text: String): String =
-        Transliterator.getInstance("Han-Latin").transliterate(text)
+        transliterator()?.transliterate(text) ?: text
 
     private fun normalizeLatin(input: String): String {
         val lower = input.lowercase()
@@ -33,10 +51,15 @@ object PinyinSearch {
     }
 
     fun pinyin(text: String): String {
-        // API 29 以下没有 ICU Transliterator：跳过转换，只做拉丁字母归一化
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return normalizeLatin(text)
-        val converted = runCatching { icuTransliterate(text) }.getOrDefault(text)
-        return normalizeLatin(converted)
+        pinyinCache.get(text)?.let { return it }
+        val result = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // API 29 以下没有 ICU Transliterator：跳过转换，只做拉丁字母归一化
+            normalizeLatin(text)
+        } else {
+            normalizeLatin(icuTransliterate(text))
+        }
+        pinyinCache.put(text, result)
+        return result
     }
 
     private fun compact(text: String): String = text.replace(" ", "")

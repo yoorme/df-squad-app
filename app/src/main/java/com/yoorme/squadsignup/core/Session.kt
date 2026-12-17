@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -58,7 +59,18 @@ class SessionStore(private val context: Context) {
     private val KEY_LAST_ANN_SEEN = stringPreferencesKey("last_ann_seen")
     private val KEY_NOTIFIED_KEYS = stringSetPreferencesKey("notified_keys")
 
+    // ---- token 内存快照 ----
+    // OkHttp 拦截器需要同步取 token；原先每个请求 runBlocking 读 DataStore（占用网络线程做磁盘读）。
+    // 快照随 token Flow 每次发射、saveLogin、clear 更新：Root 收集 token Flow 时即已预热，
+    // MainActivity 启动首读 / PollWorker 的 currentToken() 也会触发 Flow 发射。
+    @Volatile
+    private var cachedToken: String? = null
+
+    /** 供拦截器同步读取（非挂起、不碰磁盘） */
+    fun tokenSnapshot(): String? = cachedToken
+
     val token: Flow<String?> = context.dataStore.data.map { it[KEY_TOKEN] }
+        .onEach { cachedToken = it }
     val user: Flow<SessionUser?> = context.dataStore.data.map { prefs ->
         prefs[KEY_USER]?.let { runCatching { json.decodeFromString<SessionUser>(it) }.getOrNull() }
     }
@@ -95,6 +107,7 @@ class SessionStore(private val context: Context) {
                 SessionUser(user.id, user.username, user.nickname, user.role)
             )
         }
+        cachedToken = token
     }
 
     suspend fun updateNickname(nickname: String) {
@@ -132,6 +145,7 @@ class SessionStore(private val context: Context) {
             prefs.remove(KEY_LAST_EVENT_SEEN)
             prefs.remove(KEY_LAST_ANN_SEEN)
         }
+        cachedToken = null
     }
 
     // ---- 轮询通知的本地状态 ----

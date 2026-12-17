@@ -90,8 +90,11 @@ fun MembersScreen(repo: Repo, openMember: (String) -> Unit) {
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
         val source = members
-        val filtered = source?.filter {
-            PinyinSearch.matches(query, it.nickname) || PinyinSearch.matches(query, it.username)
+        // 仅在成员列表或查询变化时重新过滤（拼音转换较重，避免其它状态变化引起重复计算）
+        val filtered = remember(source, query) {
+            source?.filter {
+                PinyinSearch.matches(query, it.nickname) || PinyinSearch.matches(query, it.username)
+            }
         }
         ContentStateTransition(
             state = when {

@@ -177,14 +177,15 @@ object ApiClient {
         encodeDefaults = false
     }
 
-    fun build(server: SquadServer, tokenProvider: suspend () -> String?): SquadApi {
+    fun build(server: SquadServer, tokenProvider: () -> String?): SquadApi {
         val client = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             // 公告图片上传最大 5MB，弱网下 10 秒默认写超时不够用
             .writeTimeout(60, TimeUnit.SECONDS)
             .addInterceptor { chain ->
-                val token = runCatching { kotlinx.coroutines.runBlocking { tokenProvider() } }.getOrNull()
+                // token 来自 SessionStore 的内存快照：同步读取，不阻塞 OkHttp 线程、不读磁盘
+                val token = runCatching { tokenProvider() }.getOrNull()
                 val request: Request = if (token.isNullOrBlank()) {
                     chain.request()
                 } else {
