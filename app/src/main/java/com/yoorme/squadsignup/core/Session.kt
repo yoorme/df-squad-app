@@ -19,7 +19,7 @@ data class SquadServer(val id: String, val label: String, val baseUrl: String, v
 
 object Servers {
     val ALL = listOf(
-        SquadServer("mmr", "MMR 战队", "http://121.196.195.27:3000", "MMR丨"),
+        SquadServer("mmr", "MMR 战队", "http://20.249.59.63:3000", "MMR丨"),
     )
 
     // 已永久下线站点：仅用于识别老版本升级后本地残留的 serverId 并提示用户

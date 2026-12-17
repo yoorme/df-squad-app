@@ -69,4 +69,4 @@ app/src/main/java/com/yoorme/squadsignup/
 - **通知**：通知渠道「赛事通知」（高优先级）与「公告通知」；WorkManager 15 分钟轮询兜底
   （跨重启由 WorkManager 自行恢复）；厂商推送见网站仓库 `df-squad-web` 的 `docs/JPush接入指南.md`
 - **出包**：release 开启 R8 代码裁剪（约 16.9MB → 5.2MB），keep 规则见 `app/proguard-rules.pro`
-- **明文 HTTP**：`network_security_config.xml` 仅放行 `121.196.195.27`；站点配置 HTTPS 域名后删掉该文件并改 baseUrl 即可
+- **明文 HTTP**：`network_security_config.xml` 仅放行 `20.249.59.63`；站点配置 HTTPS 域名后删掉该文件并改 baseUrl 即可
