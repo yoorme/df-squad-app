@@ -1,5 +1,6 @@
 package com.yoorme.squadsignup.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
@@ -14,18 +15,25 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationItemIconPosition
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
@@ -38,8 +46,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -155,6 +166,9 @@ fun Root(
             onPendingHandled()
         }
     }
+
+    // 注册页（不在 NavHost 内）系统返回应回到登录页，否则会直接退出应用
+    BackHandler(enabled = token == null && showRegister) { showRegister = false }
 
     if (token == null) {
         if (showRegister) {
@@ -295,28 +309,41 @@ private fun MainTabs(
     val server = Servers.byId(serverId)
     // 记住所在标签页：从详情页返回后仍停在原位置（如：成员 → 队员详情 → 返回 = 成员）
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val floatingBar by store.floatingBar.collectAsState(initial = true)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     Scaffold(
         bottomBar = {
-            // M3 Expressive 短导航栏：选中项展开为「图标 + 文字」胶囊
-            ShortNavigationBar {
-                listOf(
-                    Triple("赛事", Icons.Default.EmojiEvents, 0),
-                    Triple("公告", Icons.Default.Campaign, 1),
-                    Triple("成员", Icons.Default.Groups, 2),
-                    Triple("我的", Icons.Default.Person, 3),
-                ).forEach { (label, icon, index) ->
-                    val selected = tab == index
-                    ShortNavigationBarItem(
-                        selected = selected,
-                        onClick = { tab = index },
-                        icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label) },
-                        iconPosition = if (selected) NavigationItemIconPosition.Start
-                        else NavigationItemIconPosition.Top,
-                    )
+            if (floatingBar) {
+                // M3 Expressive 悬浮胶囊底栏：圆角 + 阴影，四周留白并避开系统手势区；
+                // Scaffold 仍按该槽位高度给页面内容预留底部内边距（内容让位）
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        shadowElevation = 6.dp,
+                    ) {
+                        ShortNavigationBar(
+                            containerColor = Color.Transparent,
+                            windowInsets = WindowInsets(0, 0, 0, 0),
+                        ) {
+                            MainTabItems(selectedTab = tab, onSelect = { tab = it })
+                        }
+                    }
+                }
+            } else {
+                // M3 Expressive 短导航栏（贴底样式）：选中项展开为「图标 + 文字」胶囊
+                ShortNavigationBar {
+                    MainTabItems(selectedTab = tab, onSelect = { tab = it })
                 }
             }
         },
@@ -423,5 +450,26 @@ private fun MainTabs(
             }
         }
         }
+    }
+}
+
+// 底部导航的四个页签：悬浮胶囊与贴底短导航栏两种样式共用同一套 item 定义
+@Composable
+private fun MainTabItems(selectedTab: Int, onSelect: (Int) -> Unit) {
+    listOf(
+        Triple("赛事", Icons.Default.EmojiEvents, 0),
+        Triple("公告", Icons.Default.Campaign, 1),
+        Triple("成员", Icons.Default.Groups, 2),
+        Triple("我的", Icons.Default.Person, 3),
+    ).forEach { (label, icon, index) ->
+        val selected = selectedTab == index
+        ShortNavigationBarItem(
+            selected = selected,
+            onClick = { onSelect(index) },
+            icon = { Icon(icon, contentDescription = label) },
+            label = { Text(label) },
+            iconPosition = if (selected) NavigationItemIconPosition.Start
+            else NavigationItemIconPosition.Top,
+        )
     }
 }

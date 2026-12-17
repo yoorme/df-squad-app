@@ -53,6 +53,7 @@ class SessionStore(private val context: Context) {
     private val KEY_USER = stringPreferencesKey("user")
     private val KEY_SERVER = stringPreferencesKey("server")
     private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+    private val KEY_FLOATING_BAR = stringPreferencesKey("floating_bar")
     private val KEY_LAST_EVENT_SEEN = stringPreferencesKey("last_event_seen")
     private val KEY_LAST_ANN_SEEN = stringPreferencesKey("last_ann_seen")
     private val KEY_NOTIFIED_KEYS = stringSetPreferencesKey("notified_keys")
@@ -76,6 +77,15 @@ class SessionStore(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[KEY_THEME_MODE] = mode.name }
+    }
+
+    // ---- 悬浮底栏（设备级偏好，默认开启；可在「外观 → 导航」关闭回到底部贴边样式）----
+    val floatingBar: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_FLOATING_BAR] != "false"
+    }
+
+    suspend fun setFloatingBar(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_FLOATING_BAR] = enabled.toString() }
     }
 
     suspend fun saveLogin(token: String, user: LoginUser) {

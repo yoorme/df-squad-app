@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yoorme.squadsignup.core.SessionStore
 import com.yoorme.squadsignup.core.ThemeMode
+import com.yoorme.squadsignup.ui.components.SettingSwitchRow
 import com.yoorme.squadsignup.ui.theme.DarkColors
 import com.yoorme.squadsignup.ui.theme.LightColors
 import com.yoorme.squadsignup.ui.theme.dynamicColorSupported
@@ -60,6 +61,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AppearanceScreen(store: SessionStore, onBack: () -> Unit) {
     val themeMode by store.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.DEFAULT)
+    val floatingBar by store.floatingBar.collectAsStateWithLifecycle(initialValue = true)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
@@ -117,6 +119,21 @@ fun AppearanceScreen(store: SessionStore, onBack: () -> Unit) {
                     swatches = dynamicSwatches,
                     enabled = dynamicColorSupported,
                     onSelect = { scope.launch { store.setThemeMode(ThemeMode.DYNAMIC) } },
+                )
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "导航",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Card(Modifier.fillMaxWidth()) {
+                SettingSwitchRow(
+                    title = "悬浮底栏",
+                    subtitle = "胶囊形悬浮导航栏（圆角 + 阴影）；关闭后使用贴底样式",
+                    checked = floatingBar,
+                    onChange = { scope.launch { store.setFloatingBar(it) } },
                 )
             }
 
