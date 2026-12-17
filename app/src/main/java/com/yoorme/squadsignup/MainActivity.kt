@@ -7,6 +7,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
@@ -73,7 +75,12 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            SquadTheme(themeMode = themeMode.value ?: ThemeMode.DEFAULT) {
+            // 持续观察主题偏好：外观页切换主题色后立即生效（SquadTheme 内 420ms 颜色过渡）；
+            // initial 沿用启动首读值，避免首帧闪烁
+            val liveThemeMode by store.themeMode.collectAsState(
+                initial = themeMode.value ?: ThemeMode.DEFAULT
+            )
+            SquadTheme(themeMode = liveThemeMode) {
                 val windowSizeClass = calculateWindowSizeClass(this)
                 Root(
                     store = store,
