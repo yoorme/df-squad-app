@@ -5,7 +5,13 @@ package com.yoorme.squadsignup.ui.auth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import com.yoorme.squadsignup.R
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +48,44 @@ import com.yoorme.squadsignup.core.Servers
 import com.yoorme.squadsignup.ui.components.PrefixedInput
 import kotlinx.coroutines.launch
 
-// 登录页：顶部选择战队，输入 昵称 或 前缀+昵称
+@Composable
+private fun AuthPanel(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shadowElevation = 1.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TeamSelector(serverId: String, select: (String) -> Unit) {
+    if (Servers.ALL.size <= 1) return
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Servers.ALL.forEach { s ->
+            FilterChip(selected = serverId == s.id, onClick = { select(s.id) }, label = { Text(s.label) })
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
 @Composable
 fun LoginScreen(
     store: SessionStore,
@@ -61,16 +104,7 @@ fun LoginScreen(
 
     val server = Servers.byId(serverId)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
+    AuthPanel {
         // 站点下线等一次性提示（仅显示在登录页）
         notice?.let {
             Surface(
@@ -87,30 +121,18 @@ fun LoginScreen(
             }
             Spacer(Modifier.height(16.dp))
         }
-        Text("三角洲行动战队管理", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Image(
+            painter = painterResource(R.mipmap.ic_mmr),
+            contentDescription = null,
+            modifier = Modifier.size(64.dp).clip(MaterialTheme.shapes.large),
+        )
+        Spacer(Modifier.height(16.dp))
+        Text("${server.label}报名系统", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
-        Text("战队内部系统", style = MaterialTheme.typography.bodyMedium,
+        Text("三角洲行动 · 战队赛事与公告", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
-
-        Text("选择战队", style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(6.dp))
-        // 站点可能增加到多个，用 FlowRow 自动换行，避免窄屏溢出
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Servers.ALL.forEach { s ->
-                FilterChip(
-                    selected = serverId == s.id,
-                    onClick = { serverId = s.id },
-                    label = { Text(s.label) },
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
+        TeamSelector(serverId) { serverId = it }
 
         PrefixedInput(
             value = username,
@@ -162,7 +184,7 @@ fun LoginScreen(
             modifier = Modifier.fillMaxWidth().height(48.dp),
             enabled = !loading,
         ) {
-            if (loading) CircularProgressIndicator(modifier = Modifier.height(20.dp)) else Text("登录")
+            if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) else Text("登录")
         }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onGoRegister) { Text("使用邀请码注册") }
@@ -188,32 +210,13 @@ fun RegisterScreen(
     val scope = rememberCoroutineScope()
     val server = Servers.byId(serverId)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("注册账号", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+    AuthPanel {
+        Text("队员注册", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
-        Text("注册后请在登录页登录", style = MaterialTheme.typography.bodyMedium,
+        Text("${server.label} · 请向管理员获取邀请码", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(20.dp))
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Servers.ALL.forEach { s ->
-                FilterChip(selected = serverId == s.id, onClick = { serverId = s.id }, label = { Text(s.label) })
-            }
-        }
-        Spacer(Modifier.height(16.dp))
+        TeamSelector(serverId) { serverId = it }
 
         OutlinedTextField(
             value = invitationCode, onValueChange = { invitationCode = it },

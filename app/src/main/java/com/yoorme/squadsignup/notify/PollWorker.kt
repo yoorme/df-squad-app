@@ -36,12 +36,14 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                         com.yoorme.squadsignup.core.DeviceRegisterRequest(
                             registrationId = rid,
                             model = android.os.Build.MODEL,
-                            appVersion = "1.1.0",
+                            appVersion = applicationContext.packageManager
+                                .getPackageInfo(applicationContext.packageName, 0).versionName,
                         )
                     )
                 }
             }
 
+            if (!Notifier.canNotify(applicationContext)) return Result.success()
             val now = Instant.now()
 
             // 1) 赛事：新比赛通知 + 临近提醒
@@ -60,7 +62,7 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             Notifier.notify(
                                 applicationContext, Notifier.CHANNEL_EVENTS,
                                 "新比赛发布", e.title, "event", e.id,
-                                notificationId = ("ev:" + e.id).hashCode()
+                                notificationId = ("ev:" + e.id).hashCode(), dedupKey = "NEW_EVENT:${e.id}"
                             )
                         }
                     }
@@ -69,7 +71,7 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             }
 
             // 2) 公告：新公告通知
-            val announcements = runCatching { repo.announcements("normal") }.getOrDefault(emptyList())
+            val announcements = runCatching { repo.latestAnnouncements() }.getOrDefault(emptyList())
             val lastAnnSeen = store.lastAnnouncementSeen()
             val newestAnn = announcements.maxByOrNull { it.createdAt }
             if (newestAnn != null) {
@@ -79,7 +81,7 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                         Notifier.notify(
                             applicationContext, Notifier.CHANNEL_ANNOUNCEMENTS,
                             "新公告", a.title, "announcement", a.id,
-                            notificationId = ("an:" + a.id).hashCode()
+                            notificationId = ("an:" + a.id).hashCode(), dedupKey = "NEW_ANNOUNCEMENT:${a.id}"
                         )
                     }
                 }
@@ -89,7 +91,7 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             // 3) 已报名比赛的临近提醒
             if (settings.notifyEventReminder) {
                 for (e in events) {
-                    val mine = e.myRegistration ?: continue
+                    if (e.myRegistration == null) continue
                     val eventInstant = TimeFmt.parse(e.eventTime) ?: continue
                     if (!eventInstant.isAfter(now)) continue
                     val minutesLeft = TimeFmt.minutesUntil(e.eventTime) ?: continue
@@ -102,7 +104,7 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                         "比赛即将开始",
                         "${e.title} 将于 ${formatMinutes(minutesLeft)} 后开始（你已报名）",
                         "event", e.id,
-                        notificationId = key.hashCode()
+                        notificationId = key.hashCode(), dedupKey = "EVENT_REMINDER:${e.id}"
                     )
                     store.addNotifiedKey(key)
                 }

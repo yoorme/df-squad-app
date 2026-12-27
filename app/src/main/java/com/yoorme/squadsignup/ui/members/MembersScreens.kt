@@ -1,9 +1,9 @@
 package com.yoorme.squadsignup.ui.members
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
+import com.yoorme.squadsignup.ui.components.ProfileTags
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,11 +41,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yoorme.squadsignup.core.AdminUser
 import com.yoorme.squadsignup.core.ApiException
 import com.yoorme.squadsignup.core.MemberProfile
-import com.yoorme.squadsignup.core.PinyinSearch
+import com.yoorme.squadsignup.core.matchingMembers
 import com.yoorme.squadsignup.core.Repo
 import com.yoorme.squadsignup.core.TimeFmt
 import com.yoorme.squadsignup.ui.components.ConfirmDialog
@@ -63,7 +64,7 @@ import java.util.Locale
 private val NAME_COLLATOR = Collator.getInstance(Locale.CHINA)
 
 @Composable
-fun MembersScreen(repo: Repo, openMember: (String) -> Unit) {
+fun MembersScreen(repo: Repo, bottomClearance: Dp, openMember: (String) -> Unit) {
     var members by remember { mutableStateOf<List<MemberProfile>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -86,15 +87,13 @@ fun MembersScreen(repo: Repo, openMember: (String) -> Unit) {
         SearchField(
             value = query,
             onValueChange = { query = it },
-            placeholder = "搜索",
+            placeholder = "搜索昵称、能力、职责或干员",
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
         val source = members
         // 仅在成员列表或查询变化时重新过滤（拼音转换较重，避免其它状态变化引起重复计算）
         val filtered = remember(source, query) {
-            source?.filter {
-                PinyinSearch.matches(query, it.nickname) || PinyinSearch.matches(query, it.username)
-            }
+            source?.matchingMembers(query)
         }
         ContentStateTransition(
             state = when {
@@ -109,42 +108,52 @@ fun MembersScreen(repo: Repo, openMember: (String) -> Unit) {
                 ContentState.ERROR -> ErrorBox(error ?: "", retry = { load() })
                 ContentState.LOADING -> LoadingBox()
                 ContentState.EMPTY -> EmptyBox(if (query.isBlank()) "暂无队员" else "未找到匹配的队员")
-                ContentState.CONTENT -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(filtered.orEmpty(), key = { it.id }) { m ->
-                        Card(
-                            onClick = { openMember(m.id) },
-                            modifier = Modifier.fillMaxWidth().animateItem(),
-                        ) {
-                            Column(Modifier.padding(14.dp)) {
-                                Row {
-                                    Text(
-                                        m.nickname,
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.titleMedium,
-                                    )
-                                    if (m.role == "ADMIN") {
-                                        Text(
-                                            "  管理员",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
+                ContentState.CONTENT -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val list = filtered.orEmpty()
+                    val columns = if (maxWidth >= 620.dp && list.size > 1) 2 else 1
+                    val size = (list.size + columns - 1) / columns
+                    Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // 宽屏按列从上到下阅读，每一列独立滚动，卡片按实际标签数量决定高度。
+                        repeat(columns) { index ->
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(top = 8.dp, bottom = bottomClearance + 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(list.drop(index * size).take(size), key = { it.id }) { member ->
+                                    MemberCard(member, Modifier.fillMaxWidth().animateItem()) { openMember(member.id) }
                                 }
-                                Text(
-                                    m.username,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MemberCard(member: MemberProfile, modifier: Modifier, open: () -> Unit) {
+    Card(onClick = open, modifier = modifier) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(member.username, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+            val role = if (member.role == "ADMIN") "管理员" else "队员"
+            Text("$role · ${TimeFmt.full(member.createdAt).take(10)} 加入",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            MemberAttribute("步兵", member.abilities.filter { it.category == "INFANTRY" }.map { it.name })
+            MemberAttribute("载具", member.abilities.filter { it.category == "VEHICLE" }.map { it.name })
+            MemberAttribute("职责", member.duties.map { it.name }.filterNot { it == "无" })
+            MemberAttribute("干员", member.operators.map { it.name })
+        }
+    }
+}
+
+@Composable
+private fun MemberAttribute(label: String, values: List<String>) {
+    if (values.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        ProfileTags(values)
     }
 }
 
@@ -316,27 +325,13 @@ fun MemberDetailScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagSection(title: String, values: List<String>) {
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
-            if (values.isEmpty()) {
-                Text(
-                    "未填写",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                )
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    values.forEach { AssistChip(onClick = {}, label = { Text(it) }) }
-                }
-            }
+            ProfileTags(values)
         }
     }
 }

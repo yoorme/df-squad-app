@@ -5,8 +5,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +22,7 @@ import com.yoorme.squadsignup.core.Repo
 import com.yoorme.squadsignup.core.Servers
 import com.yoorme.squadsignup.core.SessionStore
 import com.yoorme.squadsignup.core.ThemeMode
+import com.yoorme.squadsignup.core.ThemeSettings
 import com.yoorme.squadsignup.notify.Notifier
 import com.yoorme.squadsignup.ui.Root
 import com.yoorme.squadsignup.ui.theme.SquadTheme
@@ -30,7 +37,7 @@ class MainActivity : ComponentActivity() {
     private val pendingId = mutableStateOf<String?>(null)
 
     // 主题偏好（读取完成前保持启动画面，避免先默认色再跳动态色的闪烁）
-    private val themeMode = mutableStateOf<ThemeMode?>(null)
+    private val initialTheme = mutableStateOf<ThemeSettings?>(null)
     // 会话首读结果：作为 Root 里 token 状态的初值，避免已登录用户冷启动先闪一下登录页
     private val initialToken = mutableStateOf<String?>(null)
     private val sessionReady = mutableStateOf(false)
@@ -49,11 +56,11 @@ class MainActivity : ComponentActivity() {
         val store = SessionStore(applicationContext)
         val repo = Repo(store)
 
-        splash.setKeepOnScreenCondition { themeMode.value == null || !sessionReady.value }
+        splash.setKeepOnScreenCondition { initialTheme.value == null || !sessionReady.value }
         lifecycleScope.launch {
-            themeMode.value = runCatching {
-                withTimeout(2000) { store.themeMode.first() }
-            }.getOrDefault(ThemeMode.DEFAULT)
+            initialTheme.value = runCatching {
+                withTimeout(2000) { store.theme.first() }
+            }.getOrDefault(ThemeSettings())
 
             // 老版本升级：本地 serverId 可能指向已下线站点（如 YFD）。
             // 若不处理，旧 token 会带着新默认站点（MMR）的 baseUrl 发出并 401，
@@ -75,27 +82,31 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            // 持续观察主题偏好：外观页切换主题色后立即生效（SquadTheme 内 420ms 颜色过渡）；
-            // initial 沿用启动首读值，避免首帧闪烁
-            val liveThemeMode by store.themeMode.collectAsState(
-                initial = themeMode.value ?: ThemeMode.DEFAULT
-            )
-            SquadTheme(themeMode = liveThemeMode) {
+            val liveTheme by store.theme.collectAsState(initial = null)
+            val settings = liveTheme ?: initialTheme.value ?: return@setContent
+            // 启动时先使用已保存的颜色，刷新图标不阻塞首帧，也不因新颜色写入而重复请求。
+            LaunchedEffect(settings.mode, settings.server) {
+                if (settings.mode == ThemeMode.TEAM_ICON) store.iconPalette.refresh()
+            }
+            SquadTheme(settings = settings) {
                 val windowSizeClass = calculateWindowSizeClass(this)
-                Root(
-                    store = store,
-                    repo = repo,
-                    windowWidth = windowSizeClass.widthSizeClass,
-                    initialToken = initialToken.value,
-                    retiredNotice = retiredNotice.value,
-                    onRetiredNoticeHandled = { retiredNotice.value = null },
-                    pendingOpen = pendingOpen.value,
-                    pendingId = pendingId.value,
-                    onPendingHandled = {
-                        pendingOpen.value = null
-                        pendingId.value = null
-                    },
-                )
+                // 在透明状态栏下方铺满当前主题，登录、转场和页面加载时都不露出启动窗口底色。
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    Root(
+                        store = store,
+                        repo = repo,
+                        windowWidth = windowSizeClass.widthSizeClass,
+                        initialToken = initialToken.value,
+                        retiredNotice = retiredNotice.value,
+                        onRetiredNoticeHandled = { retiredNotice.value = null },
+                        pendingOpen = pendingOpen.value,
+                        pendingId = pendingId.value,
+                        onPendingHandled = {
+                            pendingOpen.value = null
+                            pendingId.value = null
+                        },
+                    )
+                }
             }
         }
     }

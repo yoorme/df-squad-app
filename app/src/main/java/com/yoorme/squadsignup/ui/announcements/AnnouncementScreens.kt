@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Poll
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import com.yoorme.squadsignup.ui.components.StatusLabel
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Button
@@ -47,9 +54,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
+import com.yoorme.squadsignup.ui.components.ListTabs
+import com.yoorme.squadsignup.ui.components.FeedList
+import com.yoorme.squadsignup.ui.components.OfflineBanner
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -70,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.yoorme.squadsignup.SquadApp
@@ -77,21 +86,23 @@ import com.yoorme.squadsignup.core.AnnouncementDetail
 import com.yoorme.squadsignup.core.AnnouncementSummary
 import com.yoorme.squadsignup.core.ApiException
 import com.yoorme.squadsignup.core.AuthRequiredException
+import com.yoorme.squadsignup.core.FeedPage
 import com.yoorme.squadsignup.core.ImagePreparer
 import com.yoorme.squadsignup.core.ImageSaver
+import com.yoorme.squadsignup.core.PollSummary
 import com.yoorme.squadsignup.core.Repo
+import com.yoorme.squadsignup.core.Snapshot
 import com.yoorme.squadsignup.core.SquadServer
 import com.yoorme.squadsignup.core.TimeFmt
 import com.yoorme.squadsignup.ui.components.ConfirmDialog
-import com.yoorme.squadsignup.ui.components.ContentState
-import com.yoorme.squadsignup.ui.components.ContentStateTransition
-import com.yoorme.squadsignup.ui.components.EmptyBox
 import com.yoorme.squadsignup.ui.components.ErrorBox
 import com.yoorme.squadsignup.ui.components.FullScreenImageViewer
 import com.yoorme.squadsignup.ui.components.LabeledTextField
 import com.yoorme.squadsignup.ui.components.LoadingBox
 import com.yoorme.squadsignup.ui.components.MarkdownText
 import com.yoorme.squadsignup.ui.components.extractImageUrls
+import com.yoorme.squadsignup.ui.events.PollCard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 // ============ 公告列表 ============
@@ -102,35 +113,35 @@ fun AnnouncementsScreen(
     isAdmin: Boolean,
     openAnnouncement: (String) -> Unit,
     createAnnouncement: () -> Unit,
+    openPoll: (String) -> Unit,
+    createPoll: () -> Unit,
     refreshToken: Int,
+    topClearance: Dp,
+    bottomClearance: Dp,
 ) {
     var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-    var list by remember { mutableStateOf<List<AnnouncementSummary>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    // 请求发在 LaunchedEffect 的协程里（而不是转 scope.launch）：
-    // tab/refresh 变化时旧请求随 key 一起取消，避免旧响应覆盖新数据
-    suspend fun loadOnce() {
-        val status = if (tab == 1 && isAdmin) "archived" else "normal"
-        try {
-            list = repo.announcements(status)
-            error = null
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = e.message
-        }
-    }
-    fun load() { scope.launch { loadOnce() } }
-    LaunchedEffect(tab, isAdmin, refreshToken) { loadOnce() }
+    var onlyPolls by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var pollTab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var offlineList by remember(tab) { mutableStateOf(false) }
+    var pollsOffline by remember { mutableStateOf(false) }
+    val status = if (tab == 1 && isAdmin) "archived" else "normal"
+    val effectivePollTab = if (isAdmin) pollTab else pollTab.coerceAtMost(1)
+    val pollCanCreate = isAdmin && effectivePollTab == 0 && !pollsOffline
 
     Scaffold(
         // 外层已处理状态栏内边距，置 0 避免顶部双重留白
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (isAdmin && tab == 0) {
+            if (onlyPolls) {
+                if (pollCanCreate) ExtendedFloatingActionButton(
+                    modifier = Modifier.padding(bottom = bottomClearance),
+                    onClick = createPoll,
+                    icon = { Icon(Icons.Default.Add, null) },
+                    text = { Text("发起时间统计") },
+                )
+            } else if (isAdmin && tab == 0 && !offlineList) {
                 ExtendedFloatingActionButton(
+                    modifier = Modifier.padding(bottom = bottomClearance),
                     onClick = createAnnouncement,
                     icon = { Icon(Icons.Default.Add, null) },
                     text = { Text("发布公告") },
@@ -139,64 +150,235 @@ fun AnnouncementsScreen(
         }
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            if (isAdmin) {
-                SecondaryTabRow(selectedTabIndex = tab) {
-                    Tab(tab == 0, onClick = { tab = 0 }, text = { Text("公告") })
-                    Tab(tab == 1, onClick = { tab = 1 }, text = { Text("已归档") })
-                }
-            }
-            val l = list
-            ContentStateTransition(
-                state = when {
-                    error != null -> ContentState.ERROR
-                    l == null -> ContentState.LOADING
-                    l.isEmpty() -> ContentState.EMPTY
-                    else -> ContentState.CONTENT
-                },
-                modifier = Modifier.fillMaxSize(),
-            ) { state ->
-                when (state) {
-                    ContentState.ERROR -> ErrorBox(error ?: "", retry = { load() })
-                    ContentState.LOADING -> LoadingBox()
-                    ContentState.EMPTY -> EmptyBox("暂无公告")
-                    ContentState.CONTENT -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(l.orEmpty(), key = { it.id }) { a ->
-                            Card(
-                                onClick = { openAnnouncement(a.id) },
-                                modifier = Modifier.fillMaxWidth().animateItem(),
-                            ) {
-                                Column(Modifier.padding(14.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            a.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (!a.isRead) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .padding(start = 6.dp)
-                                                    .size(8.dp)
-                                                    .background(MaterialTheme.colorScheme.error, CircleShape)
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        "${a.author.nickname} · ${TimeFmt.short(a.createdAt)} · ${a.commentCount} 条评论",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(
+                    start = 16.dp, end = 16.dp, top = topClearance + 8.dp, bottom = 4.dp,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // 默认公告与时间统计同列显示；选中后只显示时间统计，再点恢复。
+                FilterChip(
+                    selected = onlyPolls,
+                    onClick = { onlyPolls = !onlyPolls },
+                    label = { Text("时间统计") },
+                    leadingIcon = { Icon(Icons.Default.Poll, null, Modifier.size(18.dp)) },
+                )
+                if (!onlyPolls && isAdmin && status == "normal" && !pollsOffline) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = createPoll) {
+                        Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                        Text("发起时间统计", Modifier.padding(start = 4.dp))
                     }
                 }
+            }
+            if (onlyPolls) {
+                if (isAdmin) {
+                    ListTabs(pollTab, "进行中", "已结束", "已归档") { pollTab = it }
+                } else {
+                    ListTabs(pollTab.coerceAtMost(1), "进行中", "已结束") { pollTab = it }
+                }
+                FeedList<PollSummary>(
+                    query = "announcement-polls:$effectivePollTab",
+                    refreshToken = refreshToken,
+                    top = 0.dp,
+                    bottom = bottomClearance + if (pollCanCreate) 88.dp else 16.dp,
+                    empty = when (effectivePollTab) {
+                        2 -> "暂无已归档的时间统计"
+                        1 -> "暂无已结束的时间统计"
+                        else -> "暂无进行中的时间统计"
+                    },
+                    load = { page ->
+                        when (effectivePollTab) {
+                            2 -> repo.pollPage(false, page, archived = true)
+                            1 -> repo.pollPage(true, page)
+                            else -> repo.pollPage(false, page)
+                        }
+                    },
+                    onOffline = { pollsOffline = it },
+                    id = { it.id },
+                ) { poll -> PollCard(poll) { openPoll(poll.id) } }
+            } else {
+                if (isAdmin) {
+                    ListTabs(tab, "公告", "已归档") { tab = it }
+                }
+                CombinedAnnouncementsPolls(
+                    loadAnnouncements = { page -> repo.announcementPage(status, page) },
+                    loadPolls = { page -> repo.pollPage(false, page) },
+                    status = status,
+                    refreshToken = refreshToken,
+                    openAnnouncement = openAnnouncement,
+                    openPoll = openPoll,
+                    top = 0.dp,
+                    bottom = bottomClearance + if (isAdmin && tab == 0) 88.dp else 16.dp,
+                    onAnnouncementsOffline = { offlineList = it },
+                    onPollsOffline = { pollsOffline = it },
+                )
+            }
+        }
+    }
+}
+
+// 默认视图把公告与进行中的时间统计放在同一列表：公告在前，时间统计以同样的卡片接在下面。
+@Composable
+internal fun CombinedAnnouncementsPolls(
+    loadAnnouncements: suspend (Int) -> Snapshot<FeedPage<AnnouncementSummary>>,
+    loadPolls: suspend (Int) -> Snapshot<FeedPage<PollSummary>>,
+    status: String,
+    refreshToken: Int,
+    openAnnouncement: (String) -> Unit,
+    openPoll: (String) -> Unit,
+    top: Dp,
+    bottom: Dp,
+    onAnnouncementsOffline: (Boolean) -> Unit,
+    onPollsOffline: (Boolean) -> Unit,
+) {
+    var annPage by androidx.compose.runtime.saveable.rememberSaveable(status) { mutableIntStateOf(1) }
+    var annRetry by remember { mutableIntStateOf(0) }
+    var annResult by remember(status, annPage) { mutableStateOf<Snapshot<FeedPage<AnnouncementSummary>>?>(null) }
+    var annFailure by remember(status, annPage) { mutableStateOf<String?>(null) }
+    LaunchedEffect(status, annPage, refreshToken, annRetry) {
+        annFailure = null
+        try {
+            val snapshot = loadAnnouncements(annPage)
+            annResult = snapshot
+            onAnnouncementsOffline(snapshot.offlineSince != null)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            onAnnouncementsOffline(true)
+            annFailure = if (e is java.io.IOException) "网络不可用，当前页暂无缓存" else e.message ?: "加载失败"
+        }
+    }
+
+    val showPolls = status != "archived"
+    var pollPage by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(1) }
+    var pollRetry by remember { mutableIntStateOf(0) }
+    var pollResult by remember(showPolls, pollPage) { mutableStateOf<Snapshot<FeedPage<PollSummary>>?>(null) }
+    var pollFailure by remember(showPolls, pollPage) { mutableStateOf<String?>(null) }
+    LaunchedEffect(showPolls, pollPage, refreshToken, pollRetry) {
+        if (!showPolls) return@LaunchedEffect
+        pollFailure = null
+        try {
+            val snapshot = loadPolls(pollPage)
+            pollResult = snapshot
+            onPollsOffline(snapshot.offlineSince != null)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            onPollsOffline(true)
+            pollFailure = if (e is java.io.IOException) "网络不可用，当前页暂无缓存" else e.message ?: "加载失败"
+        }
+    }
+
+    val annSnap = annResult
+    val pollSnap = pollResult
+    val annPending = annSnap == null && annFailure == null
+    val pollPending = showPolls && pollSnap == null && pollFailure == null
+    if (annPending && (!showPolls || pollPending)) {
+        LoadingBox()
+        return
+    }
+    val annItems = annSnap?.value?.items.orEmpty().takeIf { annFailure == null }.orEmpty()
+    val pollItems = pollSnap?.value?.items.orEmpty().takeIf { pollFailure == null }.orEmpty()
+    val bothEmpty = !annPending && !pollPending && annFailure == null && pollFailure == null &&
+        annItems.isEmpty() && pollItems.isEmpty()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 16.dp, bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val cachedAt = annSnap?.offlineSince ?: pollSnap?.offlineSince
+        if (cachedAt != null) item(key = "offline") { OfflineBanner(cachedAt) { annRetry++; pollRetry++ } }
+        if (annPending) item(key = "ann-loading") { CircularProgressIndicator() }
+        if (annFailure != null) item(key = "ann-error") {
+            InlineLoadError(annFailure.orEmpty()) { annRetry++ }
+        }
+        if (bothEmpty) item(key = "empty") {
+            Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    if (status == "archived") "暂无已归档公告" else "暂无公告",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(annItems, key = { "ann:${it.id}" }) { item -> AnnouncementCard(item, { openAnnouncement(item.id) }) }
+        if (annSnap?.value?.hasNext == true || annPage > 1) item(key = "ann-pager") {
+            FeedPagerRow(annPage, annSnap?.value?.hasNext == true, { annPage-- }, { annPage++ })
+        }
+        if (pollPending) item(key = "poll-loading") { CircularProgressIndicator() }
+        if (pollFailure != null) item(key = "poll-error") {
+            InlineLoadError(pollFailure.orEmpty()) { pollRetry++ }
+        }
+        items(pollItems, key = { "poll:${it.id}" }) { poll -> PollCard(poll) { openPoll(poll.id) } }
+        if (showPolls && (pollSnap?.value?.hasNext == true || pollPage > 1)) item(key = "poll-pager") {
+            FeedPagerRow(pollPage, pollSnap?.value?.hasNext == true, { pollPage-- }, { pollPage++ })
+        }
+    }
+}
+
+@Composable
+private fun InlineLoadError(message: String, retry: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = retry) { Text("重试") }
+    }
+}
+
+@Composable
+private fun FeedPagerRow(page: Int, hasNext: Boolean, onPrev: () -> Unit, onNext: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        TextButton(onClick = onPrev, enabled = page > 1) { Text("上一页") }
+        Text("第 $page 页", style = MaterialTheme.typography.labelLarge)
+        TextButton(onClick = onNext, enabled = hasNext) { Text("下一页") }
+    }
+}
+
+@Composable
+internal fun AnnouncementCard(a: AnnouncementSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.elevatedCardElevation(),
+    ) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(
+                shape = CircleShape,
+                color = if (a.isRead) colors.surfaceContainerHighest else colors.primaryContainer,
+            ) {
+                Icon(if (a.isArchived) Icons.Default.Archive else Icons.Default.Campaign,
+                    contentDescription = null, modifier = Modifier.padding(8.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!a.isRead) StatusLabel("未读", highlighted = true)
+                    if (a.isArchived) StatusLabel("已归档")
+                    Text(TimeFmt.full(a.createdAt), style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
+                    if (a.updatedAt != a.createdAt) Text("已更新", style = MaterialTheme.typography.bodySmall)
+                }
+                Text(a.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${a.author.nickname.ifBlank { a.author.username }} · ${a.commentCount} 条留言",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
         }
     }
@@ -215,6 +397,7 @@ fun AnnouncementDetailScreen(
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
 ) {
+    var offline by remember { mutableStateOf<Long?>(null) }
     var detail by remember { mutableStateOf<AnnouncementDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var commentText by remember { mutableStateOf("") }
@@ -284,7 +467,9 @@ fun AnnouncementDetailScreen(
     fun load() {
         scope.launch {
             try {
-                detail = repo.announcementDetail(announcementId)
+                val snapshot = repo.announcementSnapshot(announcementId)
+                detail = snapshot.value
+                offline = snapshot.offlineSince
                 error = null
             } catch (e: Exception) {
                 error = e.message
@@ -323,7 +508,7 @@ fun AnnouncementDetailScreen(
                     }
                 },
                 actions = {
-                    if (isAdmin && detail != null) {
+                    if (isAdmin && detail != null && offline == null) {
                         TextButton(onClick = { onEdit(announcementId) }) { Text("编辑") }
                         TextButton(onClick = { confirmArchive = !(detail?.isArchived ?: false) }) {
                             Text(if (detail?.isArchived == true) "恢复" else "归档")
@@ -349,6 +534,7 @@ fun AnnouncementDetailScreen(
                         .map { if (it.startsWith("/")) base + it else it }
                 }
                 Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    offline?.let { OfflineBanner(it, ::load) }
                     // 公告内容独立区块
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
@@ -369,7 +555,7 @@ fun AnnouncementDetailScreen(
                                 baseUrl = server.baseUrl,
                                 onImageClick = { viewerUrl = it },
                             )
-                            if (allImageUrls.isNotEmpty()) {
+                            if (allImageUrls.isNotEmpty() && offline == null) {
                                 Spacer(Modifier.height(12.dp))
                                 OutlinedButton(
                                     onClick = { startSave(allImageUrls) },
@@ -402,7 +588,7 @@ fun AnnouncementDetailScreen(
                             comment = c,
                             isMine = c.isMine || (myUserId != null && c.user.id == myUserId),
                             isAdmin = isAdmin,
-                            onDelete = { act { repo.deleteComment(c.id) } },
+                            onDelete = if (offline == null) ({ act { repo.deleteComment(c.id) } }) else null,
                         )
                         Spacer(Modifier.height(6.dp))
                     }
@@ -410,6 +596,7 @@ fun AnnouncementDetailScreen(
                     // 发表评论
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
+                        enabled = offline == null,
                         value = commentText,
                         onValueChange = { commentText = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -425,7 +612,7 @@ fun AnnouncementDetailScreen(
                                 commentText = ""
                             }
                         },
-                        enabled = !busy && commentText.isNotBlank(),
+                        enabled = offline == null && !busy && commentText.isNotBlank(),
                     ) { Text("发表评论") }
 
                     message?.let {
@@ -483,7 +670,7 @@ private fun CommentBubble(
     comment: com.yoorme.squadsignup.core.Comment,
     isMine: Boolean,
     isAdmin: Boolean,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     val shape = RoundedCornerShape(
         topStart = 16.dp,
@@ -517,7 +704,7 @@ private fun CommentBubble(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (isMine || isAdmin) {
+                    if (onDelete != null && (isMine || isAdmin)) {
                         Text(
                             "删除",
                             style = MaterialTheme.typography.labelSmall,
@@ -737,7 +924,7 @@ fun AnnouncementEditScreen(
                         items(images, key = { it }) { path ->
                             Box {
                                 AsyncImage(
-                                    model = serverBase.trimEnd('/') + path,
+                                    model = serverBase.trimEnd('/') + path + "?thumb=1",
                                     contentDescription = "公告图片",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier

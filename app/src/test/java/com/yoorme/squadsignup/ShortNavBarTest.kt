@@ -2,6 +2,18 @@ package com.yoorme.squadsignup
 
 import android.content.Context
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.unit.dp
+import com.yoorme.squadsignup.ui.MainTabScaffold
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -61,6 +73,37 @@ class ShortNavBarTest {
 
     @Test
     fun attachedBar_allFourTabsRendered() = renderMainTabs(floating = false)
+
+    private fun checkViewport(floating: Boolean) {
+        lateinit var scroll: ScrollState
+        rule.setContent {
+            SquadTheme {
+                MainTabScaffold(0, {}, floating) { _, clearance ->
+                    scroll = rememberScrollState()
+                    Column(
+                        Modifier.fillMaxSize().testTag("viewport")
+                            .verticalScroll(scroll)
+                            .padding(bottom = clearance),
+                    ) {
+                        repeat(30) { Text("第 $it 项", Modifier.padding(16.dp)) }
+                    }
+                }
+            }
+        }
+        val viewport = rule.onNodeWithTag("viewport")
+        val bar = rule.onNodeWithText("赛事")
+        val edge = viewport.fetchSemanticsNode().boundsInRoot.bottom
+        val barTop = bar.fetchSemanticsNode().boundsInRoot.top
+        assertTrue(if (floating) edge > barTop else edge <= barTop)
+        // 滚到内容尽头时，末项应能完全露出。
+        rule.runOnIdle { runBlocking { scroll.scrollTo(scroll.maxValue) } }
+        val last = rule.onNodeWithText("第 29 项").fetchSemanticsNode()
+        assertTrue(last.boundsInRoot.height > 0 && last.boundsInRoot.bottom <= barTop)
+    }
+
+    @Test fun floatingBarOverlaysScrollableContent() = checkViewport(true)
+
+    @Test fun attachedBarReservesItsOwnSpace() = checkViewport(false)
 
     private fun assertItemVisible(label: String) {
         val node = rule.onNodeWithText(label).fetchSemanticsNode()

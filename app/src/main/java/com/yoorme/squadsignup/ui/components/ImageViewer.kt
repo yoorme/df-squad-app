@@ -1,6 +1,7 @@
 package com.yoorme.squadsignup.ui.components
 
 import androidx.activity.ExperimentalActivityApi
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,7 +16,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -24,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,13 +39,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import coil.compose.SubcomposeAsyncImage
 import kotlinx.coroutines.CancellationException
 
@@ -57,6 +68,8 @@ fun FullScreenImageViewer(
     onDownload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    ImageViewerStatusIcons()
+    val safeInsets = WindowInsets.safeDrawing
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var backProgress by remember { mutableFloatStateOf(0f) }
@@ -81,6 +94,20 @@ fun FullScreenImageViewer(
     Box(
         modifier = modifier
             .fillMaxSize()
+            // 把状态栏遮罩放在缩放图层外，明亮照片和预测式返回时都能看清白色图标。
+            .drawWithCache {
+                val top = safeInsets.getTop(this).toFloat()
+                val height = top + 8.dp.toPx()
+                val shade = Color.Black.copy(alpha = 0.64f)
+                val brush = Brush.verticalGradient(
+                    0f to shade, top / height to shade, 1f to Color.Transparent,
+                    endY = height,
+                )
+                onDrawWithContent {
+                    drawContent()
+                    if (top > 0f) drawRect(brush, size = Size(size.width, height))
+                }
+            }
             .graphicsLayer {
                 // 预测式返回进度 → 缩小并淡出，露出下层页面
                 val p = backProgress.coerceIn(0f, 1f)
@@ -127,13 +154,26 @@ fun FullScreenImageViewer(
         Row(
             Modifier
                 .fillMaxWidth()
-                .systemBarsPadding()
+                .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             GlassIconButton(Icons.Default.Close, contentDescription = "退出全屏", onClick = onDismiss)
             GlassIconButton(Icons.Default.Download, contentDescription = "保存到相册", onClick = onDownload)
         }
+    }
+}
+
+/** 查看器独占状态栏的图标明暗，所有退出路径都恢复进入前的设置。 */
+@Composable
+internal fun ImageViewerStatusIcons() {
+    val window = LocalActivity.current?.window ?: return
+    val view = LocalView.current
+    DisposableEffect(window, view) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        val previous = controller.isAppearanceLightStatusBars
+        controller.isAppearanceLightStatusBars = false
+        onDispose { controller.isAppearanceLightStatusBars = previous }
     }
 }
 
@@ -149,7 +189,7 @@ fun GlassIconButton(
         modifier = modifier
             .size(44.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.18f))
+            .background(Color.Black.copy(alpha = 0.54f))
             .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

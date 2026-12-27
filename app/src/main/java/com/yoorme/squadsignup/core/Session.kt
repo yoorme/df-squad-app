@@ -2,11 +2,13 @@ package com.yoorme.squadsignup.core
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.encodeToString
@@ -19,7 +21,7 @@ data class SquadServer(val id: String, val label: String, val baseUrl: String, v
 
 object Servers {
     val ALL = listOf(
-        SquadServer("mmr", "MMR 战队", "http://20.249.59.63:3000", "MMR丨"),
+        SquadServer("mmr", "MMR 战队", "https://mmr.oneinter.dpdns.org", "MMR丨"),
     )
 
     // 已永久下线站点：仅用于识别老版本升级后本地残留的 serverId 并提示用户
@@ -41,10 +43,24 @@ data class SessionUser(
     val isAdmin: Boolean get() = role == "ADMIN"
 }
 
-// 主题色模式（设备级偏好，不随退出登录清除）
-//   DEFAULT 品牌默认色，与网站静态配色一致
-//   DYNAMIC Android 12+ 跟随壁纸的动态取色
-enum class ThemeMode { DEFAULT, DYNAMIC }
+// 保留原模式名称，升级时可直接读取旧的 theme_mode。
+enum class ThemeMode { DEFAULT, DYNAMIC, TEAM_ICON }
+
+enum class ThemePreset(val label: String, val seed: Int?) {
+    CLASSIC("经典蓝", null),
+    BAMBOO("青竹绿", 0xFF41963F.toInt()),
+    LAKE("湖水青", 0xFF008F99.toInt()),
+    DUSK("暮光紫", 0xFF8553C9.toInt()),
+    ROSE("玫瑰红", 0xFFCA3C63.toInt()),
+    AMBER("琥珀橙", 0xFFE57B13.toInt()),
+}
+
+data class ThemeSettings(
+    val mode: ThemeMode = ThemeMode.DEFAULT,
+    val preset: ThemePreset = ThemePreset.CLASSIC,
+    val server: SquadServer = Servers.ALL.first(),
+    val teamSeed: Int? = null,
+)
 
 // 会话与本地状态存储（DataStore）
 class SessionStore(private val context: Context) {
@@ -54,6 +70,8 @@ class SessionStore(private val context: Context) {
     private val KEY_USER = stringPreferencesKey("user")
     private val KEY_SERVER = stringPreferencesKey("server")
     private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+    private val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
+    private fun teamSeedKey(id: String) = intPreferencesKey("theme_icon_seed_$id")
     private val KEY_FLOATING_BAR = stringPreferencesKey("floating_bar")
     private val KEY_LAST_EVENT_SEEN = stringPreferencesKey("last_event_seen")
     private val KEY_LAST_ANN_SEEN = stringPreferencesKey("last_ann_seen")
@@ -76,20 +94,44 @@ class SessionStore(private val context: Context) {
     }
     val serverId: Flow<String?> = context.dataStore.data.map { it[KEY_SERVER] }
 
+    internal val offline = OfflineCache(context)
+    internal suspend fun cacheScope(): String? {
+        val prefs = context.dataStore.data.first()
+        val token = prefs[KEY_TOKEN] ?: return null
+        val user = prefs[KEY_USER] ?: return null
+        return "${prefs[KEY_SERVER]}:$user:$token"
+    }
+
     suspend fun currentToken(): String? = token.first()
     suspend fun currentServer(): SquadServer = Servers.byId(serverId.first())
 
     // ---- 主题色（设备级偏好，退出登录/切换战队均保留）----
-    val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
-        when (prefs[KEY_THEME_MODE]) {
-            ThemeMode.DYNAMIC.name -> ThemeMode.DYNAMIC
-            else -> ThemeMode.DEFAULT
-        }
-    }
+    val theme: Flow<ThemeSettings> = context.dataStore.data.map { prefs ->
+        val server = Servers.byId(prefs[KEY_SERVER])
+        ThemeSettings(
+            mode = ThemeMode.entries.find { it.name == prefs[KEY_THEME_MODE] } ?: ThemeMode.DEFAULT,
+            preset = ThemePreset.entries.find { it.name == prefs[KEY_THEME_PRESET] } ?: ThemePreset.CLASSIC,
+            server = server,
+            teamSeed = prefs[teamSeedKey(server.id)],
+        )
+    }.distinctUntilChanged()
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[KEY_THEME_MODE] = mode.name }
     }
+
+    suspend fun selectPreset(preset: ThemePreset) {
+        context.dataStore.edit {
+            it[KEY_THEME_PRESET] = preset.name
+            it[KEY_THEME_MODE] = ThemeMode.DEFAULT.name
+        }
+    }
+
+    internal suspend fun saveTeamSeed(server: SquadServer, seed: Int) {
+        context.dataStore.edit { it[teamSeedKey(server.id)] = seed }
+    }
+
+    internal val iconPalette by lazy { TeamIconPalette(context.applicationContext, this) }
 
     // ---- 悬浮底栏（设备级偏好，默认开启；可在「外观 → 导航」关闭回到底部贴边样式）----
     val floatingBar: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -146,6 +188,10 @@ class SessionStore(private val context: Context) {
             prefs.remove(KEY_LAST_ANN_SEEN)
         }
         cachedToken = null
+        offline.clear()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.yoorme.squadsignup.notify.NoticeGate.clear(context)
+        }
     }
 
     // ---- 轮询通知的本地状态 ----

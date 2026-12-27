@@ -40,6 +40,9 @@ import com.yoorme.squadsignup.ui.admin.AdminUsersScreen
 import com.yoorme.squadsignup.ui.events.AssignScreen
 import com.yoorme.squadsignup.ui.events.EventDetailScreen
 import com.yoorme.squadsignup.ui.events.EventEditScreen
+import com.yoorme.squadsignup.ui.events.TimePollDetail
+import com.yoorme.squadsignup.ui.events.TimePollEditScreen
+import com.yoorme.squadsignup.ui.events.TimePollEditor
 import com.yoorme.squadsignup.ui.me.AppearanceScreen
 import com.yoorme.squadsignup.ui.me.NotificationSettingsScreen
 import com.yoorme.squadsignup.ui.members.MemberDetailScreen
@@ -176,6 +179,52 @@ fun Root(
                 onRefresh = { refresh++ },
             )
         }
+        composable("pollEdit") {
+            TimePollEditor(
+                submit = repo::createPoll,
+                onBack = { navController.popBackStack() },
+                onCreated = { poll ->
+                    refresh++
+                    navController.navigate("poll/${poll.id}") {
+                        popUpTo("pollEdit") { inclusive = true }
+                    }
+                },
+            )
+        }
+        composable("pollEdit/{id}") { entry ->
+            val id = entry.arguments?.getString("id") ?: return@composable
+            TimePollEditScreen(
+                repo = repo,
+                pollId = id,
+                onBack = { navController.popBackStack() },
+                onSaved = {
+                    refresh++
+                    navController.popBackStack()
+                },
+            )
+        }
+        composable("poll/{id}") { entry ->
+            val id = entry.arguments?.getString("id") ?: return@composable
+            TimePollDetail(
+                initial = null,
+                isAdmin = user?.isAdmin == true,
+                load = { repo.pollDetail(id) },
+                vote = { repo.votePoll(id, it) },
+                close = { repo.closePoll(id) },
+                onBack = {
+                    refresh++
+                    navController.popBackStack()
+                },
+                archive = { repo.archivePoll(id, it) },
+                delete = { repo.deletePoll(id) },
+                onEdit = { navController.navigate("pollEdit/$id") },
+                onDeleted = {
+                    refresh++
+                    navController.popBackStack()
+                },
+                refreshToken = refresh,
+            )
+        }
         composable("event/{id}") { entry ->
             val id = entry.arguments?.getString("id") ?: return@composable
             EventDetailScreen(
@@ -205,6 +254,7 @@ fun Root(
             AssignScreen(
                 repo = repo,
                 eventId = eventId,
+                isAdmin = user?.isAdmin == true,
                 onDone = { refresh++; navController.popBackStack() },
             )
         }

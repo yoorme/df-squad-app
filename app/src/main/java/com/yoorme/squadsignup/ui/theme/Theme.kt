@@ -15,10 +15,14 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.yoorme.squadsignup.core.ThemeMode
+import com.yoorme.squadsignup.core.ThemeSettings
+import com.materialkolor.dynamicColorScheme
 
 // ============ 默认配色（品牌色） ============
 // 与网站 df-squad-web/src/app/globals.css 的静态回退配色逐角色对应
@@ -113,20 +117,30 @@ private val SquadShapes = Shapes(
 val dynamicColorSupported: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+// 外观页色样与整套主题共用生成逻辑；经典蓝保留原有品牌配色。
+internal fun themeColors(seed: Int?, dark: Boolean): ColorScheme =
+    if (seed != null) dynamicColorScheme(seedColor = Color(seed), isDark = dark)
+    else if (dark) DarkColors else LightColors
+
+// 过渡动画每帧都会重组；仅在配置或明暗变化时重建系统色板，避免不停重设动画目标。
+@Composable
+internal fun wallpaperColors(dark: Boolean): ColorScheme? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    val context = LocalContext.current
+    return remember(context, LocalConfiguration.current, dark) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    }
+}
+
 @Composable
 fun SquadTheme(
-    themeMode: ThemeMode = ThemeMode.DEFAULT,
+    settings: ThemeSettings = ThemeSettings(),
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    // Build 版本判断内联，便于 lint 校验动态取色的 API 门槛（31+）
-    val target = when {
-        themeMode == ThemeMode.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        darkTheme -> DarkColors
-        else -> LightColors
-    }
+    val wallpaper = if (settings.mode == ThemeMode.DYNAMIC) wallpaperColors(darkTheme) else null
+    val seed = if (settings.mode == ThemeMode.TEAM_ICON) settings.teamSeed else settings.preset.seed
+    val target = wallpaper ?: remember(seed, darkTheme) { themeColors(seed, darkTheme) }
     MaterialTheme(
         colorScheme = animateColorScheme(target),
         shapes = SquadShapes,
@@ -136,7 +150,7 @@ fun SquadTheme(
 
 /**
  * 主题切换平滑过渡：整套 ColorScheme 逐角色做 420ms 颜色动画。
- * 切换「默认 ↔ 动态取色」或系统明暗切换时整屏渐变，而不是硬切。
+ * 切换配色方案或系统明暗模式时整屏渐变。
  * （做法参考 NeriPlayer 的 animateColorScheme）
  */
 @Composable
@@ -145,6 +159,7 @@ private fun animateColorScheme(target: ColorScheme): ColorScheme {
     val spec = tween<Color>(420, easing = SquadMotion.EmphasizedDecelerate)
 
     val primary by t.animateColor(transitionSpec = { spec }) { it.primary }
+    val surfaceTint by t.animateColor(transitionSpec = { spec }) { it.surfaceTint }
     val onPrimary by t.animateColor(transitionSpec = { spec }) { it.onPrimary }
     val primaryContainer by t.animateColor(transitionSpec = { spec }) { it.primaryContainer }
     val onPrimaryContainer by t.animateColor(transitionSpec = { spec }) { it.onPrimaryContainer }
@@ -181,6 +196,7 @@ private fun animateColorScheme(target: ColorScheme): ColorScheme {
 
     return target.copy(
         primary = primary,
+        surfaceTint = surfaceTint,
         onPrimary = onPrimary,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,

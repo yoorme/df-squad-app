@@ -4,8 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,10 +15,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.semantics.Role
+import com.yoorme.squadsignup.ui.components.ProfileTags
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yoorme.squadsignup.core.ApiException
 import com.yoorme.squadsignup.core.AuthRequiredException
@@ -54,6 +59,7 @@ import com.yoorme.squadsignup.core.TimeFmt
 import com.yoorme.squadsignup.ui.components.ErrorBox
 import com.yoorme.squadsignup.ui.components.LoadingBox
 import com.yoorme.squadsignup.ui.components.PrefixedInput
+import com.yoorme.squadsignup.ui.components.StatusLabel
 import kotlinx.coroutines.launch
 
 @Composable
@@ -68,6 +74,8 @@ fun MeScreen(
     onOpenTags: () -> Unit,
     onLogout: () -> Unit,
     refreshToken: Int,
+    topClearance: Dp,
+    bottomClearance: Dp,
 ) {
     var me by remember { mutableStateOf<MemberProfile?>(null) }
     var options by remember { mutableStateOf<OptionsResponse?>(null) }
@@ -101,20 +109,23 @@ fun MeScreen(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(top = topClearance, bottom = bottomClearance)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Card(Modifier.fillMaxWidth()) {
+        ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp)) {
-                Text(profile.nickname, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(profile.nickname, style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    StatusLabel(
+                        if (profile.role == "ADMIN") "管理员" else "队员", highlighted = true,
+                    )
+                }
                 Text(profile.username, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    if (profile.role == "ADMIN") "管理员" else "队员",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    "加入于 ${TimeFmt.full(profile.createdAt)}",
+                    "加入时间 · ${TimeFmt.full(profile.createdAt)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -122,16 +133,16 @@ fun MeScreen(
         }
 
         // ---- 个人资料 ----
-        Card(Modifier.fillMaxWidth()) {
+        ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp)) {
                 Text("个人资料", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Spacer(Modifier.height(4.dp))
                 NicknameEditor(repo, store, profile) { load() }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 TagEditor(
                     title = "职责",
                     all = options!!.duties.map { it.id to it.name },
-                    selected = profile.duties.map { it.id },
+                    selected = profile.duties.associate { it.id to it.name },
                 ) { ids -> scope.launch {
                     try {
                         repo.patchMe(MePatchRequest(dutyIds = ids)); load()
@@ -147,7 +158,7 @@ fun MeScreen(
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 AbilityEditorRow(
                     all = options!!.abilities,
-                    selected = profile.abilities.map { it.id },
+                    selected = profile.abilities.associate { it.id to it.name },
                 ) { ids -> scope.launch {
                     try {
                         repo.patchMe(MePatchRequest(abilityIds = ids)); load()
@@ -164,7 +175,7 @@ fun MeScreen(
                 TagEditor(
                     title = "擅长干员",
                     all = options!!.operators.map { it.id to it.name },
-                    selected = profile.operators.map { it.id },
+                    selected = profile.operators.associate { it.id to it.name },
                 ) { ids -> scope.launch {
                     try {
                         repo.patchMe(MePatchRequest(operatorIds = ids)); load()
@@ -184,20 +195,20 @@ fun MeScreen(
         }
 
         // ---- 密码 ----
-        Card(Modifier.fillMaxWidth()) {
+        ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp)) {
                 PasswordEditor(repo) { }
             }
         }
 
         // ---- 管理 ----
-        Card(Modifier.fillMaxWidth()) {
+        ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp)) {
-                Text("管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("设置与管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                MenuRow("通知设置", "新比赛 / 临近提醒 / 公告", onOpenNotificationSettings)
+                MenuRow("通知设置", "新赛事、开赛提醒与战队公告", onOpenNotificationSettings)
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                MenuRow("外观", "主题色 / 动态取色", onOpenAppearance)
+                MenuRow("外观", "配色方案与底部导航", onOpenAppearance)
                 if (session?.isAdmin == true) {
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     MenuRow("用户管理", null, onOpenUsers)
@@ -210,7 +221,7 @@ fun MeScreen(
         }
 
         // ---- 退出登录 ----
-        Card(Modifier.fillMaxWidth()) {
+        ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Box(
                 Modifier.fillMaxWidth().padding(16.dp),
                 contentAlignment = Alignment.Center,
@@ -251,6 +262,26 @@ private fun MenuRow(title: String, subtitle: String?, onClick: () -> Unit) {
     }
 }
 
+// 标题、内容与铅笔共享一个点击区域，读屏时提供完整的操作名称。
+@Composable
+internal fun ProfileField(title: String, onEdit: () -> Unit, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClickLabel = "编辑$title", onClick = onEdit)
+            .padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Icon(Icons.Default.Edit, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Text("编辑", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary)
+        }
+        content()
+    }
+}
+
 @Composable
 private fun NicknameEditor(repo: Repo, store: SessionStore, profile: MemberProfile, onSaved: () -> Unit) {
     val prefix = profile.teamPrefix ?: ""
@@ -262,13 +293,8 @@ private fun NicknameEditor(repo: Repo, store: SessionStore, profile: MemberProfi
     val scope = rememberCoroutineScope()
 
     if (!editing) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            Text("昵称：${profile.nickname}", modifier = Modifier.weight(1f))
-            OutlinedButton(onClick = { editing = true }) { Text("修改昵称") }
+        ProfileField("昵称", onEdit = { nickname = profile.nickname; err = null; editing = true }) {
+            Text(profile.nickname, style = MaterialTheme.typography.bodyLarge)
         }
     } else {
         PrefixedInput(
@@ -302,7 +328,7 @@ private fun NicknameEditor(repo: Repo, store: SessionStore, profile: MemberProfi
                 },
                 enabled = !busy,
             ) { Text("保存") }
-            TextButton(onClick = { editing = false }) { Text("取消") }
+            TextButton(enabled = !busy, onClick = { editing = false }) { Text("取消") }
         }
         err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
@@ -326,9 +352,9 @@ private fun PasswordEditor(repo: Repo, onSaved: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            Text("修改密码", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            Text("登录密码", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f))
-            OutlinedButton(onClick = { editing = !editing }) { Text(if (editing) "收起" else "修改") }
+            TextButton(onClick = { editing = !editing }) { Text(if (editing) "收起" else "修改密码") }
         }
         if (editing) {
             OutlinedTextField(
@@ -381,42 +407,30 @@ private fun PasswordEditor(repo: Repo, onSaved: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagOption(name: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, Modifier.weight(1f))
+        Checkbox(checked, onCheckedChange = null)
+    }
+}
+
 @Composable
 private fun TagEditor(
     title: String,
     all: List<Pair<String, String>>,
-    selected: List<String>,
+    selected: Map<String, String>,
     onSave: (List<String>) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf(selected) }
+    var draft by remember { mutableStateOf(selected.keys.toList()) }
 
-    Column {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                if (selected.isEmpty()) {
-                    Text("未填写", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val idToName = all.toMap()
-                        selected.forEach { id ->
-                            AssistChip(onClick = {}, label = { Text(idToName[id] ?: id) })
-                        }
-                    }
-                }
-            }
-            OutlinedButton(onClick = { draft = selected; open = true }) { Text("编辑") }
-        }
+    ProfileField(title, onEdit = { draft = selected.keys.toList(); open = true }) {
+        ProfileTags(selected.values.toList())
     }
 
     if (open) {
@@ -426,18 +440,8 @@ private fun TagEditor(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     all.forEach { (id, name) ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            Text(name)
-                            androidx.compose.material3.Checkbox(
-                                checked = id in draft,
-                                onCheckedChange = { checked ->
-                                    draft = if (checked) draft + id else draft - id
-                                },
-                            )
+                        TagOption(name, id in draft) { checked ->
+                            draft = if (checked) draft + id else draft - id
                         }
                     }
                 }
@@ -451,45 +455,23 @@ private fun TagEditor(
 }
 
 // 能力二级选择：先选方向（步兵/载具），再勾选具体能力；二级含 取消/保存/返回
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AbilityEditorRow(
     all: List<com.yoorme.squadsignup.core.Ability>,
-    selected: List<String>,
+    selected: Map<String, String>,
     onSave: (List<String>) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     var step by remember { androidx.compose.runtime.mutableIntStateOf(0) } // 0=选方向 1=选能力
     var category by remember { mutableStateOf<String?>(null) }
-    var draft by remember { mutableStateOf(selected) }
-    val idToName = all.associate { it.id to it.name }
+    var draft by remember { mutableStateOf(selected.keys.toList()) }
 
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("能力", style = MaterialTheme.typography.bodyLarge)
-            if (selected.isEmpty()) {
-                Text("未填写", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    selected.forEach { id ->
-                        AssistChip(onClick = {}, label = { Text(idToName[id] ?: id) })
-                    }
-                }
-            }
-        }
-        OutlinedButton(onClick = { draft = selected; category = null; step = 0; open = true }) { Text("编辑") }
+    ProfileField("能力", onEdit = { draft = selected.keys.toList(); category = null; step = 0; open = true }) {
+        ProfileTags(selected.values.toList())
     }
 
     if (open) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { open = false },
             title = { Text(if (step == 0) "选择方向" else "选择能力") },
             text = {
@@ -505,18 +487,8 @@ private fun AbilityEditorRow(
                 } else {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         all.filter { it.category == category }.forEach { a ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                            ) {
-                                Text(a.name)
-                                androidx.compose.material3.Checkbox(
-                                    checked = a.id in draft,
-                                    onCheckedChange = { checked ->
-                                        draft = if (checked) draft + a.id else draft - a.id
-                                    },
-                                )
+                            TagOption(a.name, a.id in draft) { checked ->
+                                draft = if (checked) draft + a.id else draft - a.id
                             }
                         }
                     }
@@ -532,8 +504,6 @@ private fun AbilityEditorRow(
             dismissButton = {
                 if (step == 1) {
                     TextButton(onClick = { step = 0 }) { Text("返回") }
-                } else {
-                    TextButton(onClick = { open = false }) { Text("关闭") }
                 }
             },
         )

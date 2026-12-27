@@ -1,5 +1,6 @@
 package com.yoorme.squadsignup.ui.events
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +38,7 @@ import com.yoorme.squadsignup.core.Repo
 import com.yoorme.squadsignup.core.SquadMember
 import com.yoorme.squadsignup.ui.components.ErrorBox
 import com.yoorme.squadsignup.ui.components.LoadingBox
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 // 管理员分队调整：点击队员 → 选择目标分队/替补
@@ -43,38 +47,64 @@ import kotlinx.coroutines.launch
 fun AssignScreen(
     repo: Repo,
     eventId: String,
+    isAdmin: Boolean,
     onDone: () -> Unit,
 ) {
     var detail by remember { mutableStateOf<EventDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<SquadMember?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var adding by rememberSaveable(eventId) { mutableStateOf(false) }
+    var fetching by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
+    val busy = fetching || moving
     val scope = rememberCoroutineScope()
 
+    suspend fun refresh() {
+        try {
+            val snapshot = repo.eventSnapshot(eventId)
+            detail = snapshot.value
+            error = if (snapshot.offlineSince == null) null else "请联网后重试分队调整"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = (e as? ApiException)?.message ?: "名单刷新失败，请重试"
+        }
+    }
+
     fun load() {
+        if (!isAdmin || fetching || moving) return
+        fetching = true
+        message = null
         scope.launch {
             try {
-                detail = repo.eventDetail(eventId)
-                error = null
-            } catch (e: Exception) {
-                error = e.message
+                refresh()
+            } finally {
+                fetching = false
             }
         }
     }
-    LaunchedEffect(eventId) { load() }
+    LaunchedEffect(eventId, isAdmin) { load() }
+    BackHandler { if (!moving) onDone() }
 
+    // 选定目标立即提交。直到新名单加载完成前，不允许同时调队或添加替补。
     fun move(registrationId: String, targetSquadId: String?) {
+        if (moving || fetching || adding) return
+        moving = true
+        message = null
+        selected = null
         scope.launch {
             try {
                 repo.assign(eventId, listOf(AssignMove(registrationId, targetSquadId)))
-                selected = null
-                load()
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
                 message = e.message
-                selected = null
             } catch (e: Exception) {
                 message = "网络错误"
-                selected = null
+            } finally {
+                moving = false
             }
         }
     }
@@ -83,15 +113,19 @@ fun AssignScreen(
         topBar = {
             TopAppBar(
                 title = { Text("分队调整") },
-                navigationIcon = { TextButton(onClick = onDone) { Text("完成") } },
+                navigationIcon = {
+                    TextButton(onClick = onDone, enabled = !moving) { Text(if (moving) "保存中…" else "完成") }
+                },
             )
         },
     ) { padding ->
         when {
-            error != null -> ErrorBox(error ?: "", Modifier.padding(padding))
+            !isAdmin -> ErrorBox("需要管理员权限", Modifier.padding(padding))
+            error != null -> ErrorBox(error ?: "", Modifier.padding(padding), retry = ::load)
             detail == null -> LoadingBox(Modifier.padding(padding))
             else -> {
                 val d = detail!!
+                val left = deadlineSeconds(d.eventTime, d.status == "UPCOMING")
                 LazyColumn(
                     Modifier.padding(padding).fillMaxSize(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
@@ -106,7 +140,7 @@ fun AssignScreen(
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 squad.members.forEach { m ->
-                                    TextButton(onClick = { selected = m }) {
+                                    TextButton(onClick = { selected = m }, enabled = !busy) {
                                         Text(m.nickname)
                                     }
                                 }
@@ -117,12 +151,19 @@ fun AssignScreen(
                             }
                         }
                     }
-                    items(listOf("subs")) { _ ->
+                    item(key = "subs") {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp)) {
                                 Text("替补（${d.substitutes.size}）", fontWeight = FontWeight.SemiBold)
+                                if (left != null && left > 0) {
+                                    Button(
+                                        onClick = { adding = true },
+                                        enabled = !busy && selected == null,
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    ) { Text("管理替补池") }
+                                }
                                 d.substitutes.forEach { m ->
-                                    TextButton(onClick = { selected = m }) {
+                                    TextButton(onClick = { selected = m }, enabled = !busy) {
                                         Text(m.nickname)
                                     }
                                 }
@@ -136,6 +177,17 @@ fun AssignScreen(
                     message?.let {
                         item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     }
+                }
+
+                if (adding && selected == null) {
+                    SubstitutePicker(
+                        event = d,
+                        loadMembers = repo::substituteCandidates,
+                        submit = { repo.addSubstitutes(d.id, it) },
+                        remove = { repo.removeSubstitute(d.id, it) },
+                        onDismiss = { adding = false },
+                        onRefresh = ::load,
+                    )
                 }
 
                 // 移动对话框

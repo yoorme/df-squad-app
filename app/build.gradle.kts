@@ -19,8 +19,8 @@ android {
         applicationId = "com.yoorme.squadsignup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.5.1"
+        versionCode = 17
+        versionName = "2.2.0"
     }
 
     signingConfigs {
@@ -40,7 +40,8 @@ android {
     buildTypes {
         release {
             // R8 代码裁剪已开启（keep 规则见 proguard-rules.pro）；
-            // 资源裁剪保持默认关闭：极光按资源名引用布局/图标，需真机验证推送后再考虑
+            // 极光按名称查找的资源由 res/raw/squad_keep.xml 显式保留。
+            isShrinkResources = true
             isMinifyEnabled = true
             val keystorePropsFile = rootProject.file("keystore.properties")
             if (keystorePropsFile.exists()) {
@@ -81,10 +82,13 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.window:window:1.5.0")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    // 队徽取色与预设色板共用 Material HCT / Tonal Spot
+    implementation("com.materialkolor:material-kolor:4.0.0")
     implementation("androidx.compose.material3:material3-window-size-class")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.10.2")

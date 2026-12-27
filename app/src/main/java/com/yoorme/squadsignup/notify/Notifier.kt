@@ -56,7 +56,7 @@ object Notifier {
         )
     }
 
-    fun notify(context: Context, channel: String, title: String, text: String, open: String, targetId: String?, notificationId: Int) {
+    fun notify(context: Context, channel: String, title: String, text: String, open: String, targetId: String?, notificationId: Int, dedupKey: String) {
         if (!canNotify(context)) return
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
@@ -66,6 +66,7 @@ object Notifier {
             .setAutoCancel(true)
             .setContentIntent(tapIntent(context, open, targetId))
             .build()
+        if (!NoticeGate.claim(context, dedupKey, polling = true)) return
         try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
         } catch (_: SecurityException) {

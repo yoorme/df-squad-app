@@ -8,14 +8,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import com.yoorme.squadsignup.ui.components.StatusLabel
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,8 +32,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.Tab
+import com.yoorme.squadsignup.ui.components.ListTabs
+import com.yoorme.squadsignup.ui.components.FeedList
+import com.yoorme.squadsignup.ui.components.OfflineBanner
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.FilterChip
+import java.time.YearMonth
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -39,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yoorme.squadsignup.core.ApiException
 import com.yoorme.squadsignup.core.EventDetail
@@ -47,51 +59,104 @@ import com.yoorme.squadsignup.core.Repo
 import com.yoorme.squadsignup.core.SquadMember
 import com.yoorme.squadsignup.core.TimeFmt
 import com.yoorme.squadsignup.ui.components.ConfirmDialog
-import com.yoorme.squadsignup.ui.components.ContentState
-import com.yoorme.squadsignup.ui.components.ContentStateTransition
-import com.yoorme.squadsignup.ui.components.EmptyBox
 import com.yoorme.squadsignup.ui.components.ErrorBox
 import com.yoorme.squadsignup.ui.components.LoadingBox
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 // ============ 赛事卡片 ============
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun EventCard(event: EventSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Card(onClick = onClick, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Text(event.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val upcoming = event.status == "UPCOMING"
+    val colors = MaterialTheme.colorScheme
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.elevatedCardElevation(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                AssistChip(
-                    onClick = {},
-                    label = { Text("正式 ${event.totalRegistered}/${event.requiredCount} · 替补 ${event.totalSubstitutes}") },
-                )
-                if (event.map != null) AssistChip(onClick = {}, label = { Text(event.map.name) })
-                if (event.format != null) AssistChip(onClick = {}, label = { Text(event.format) })
-                if (event.status == "UPCOMING") {
-                    TimeFmt.remainingLabel(event.eventTime)?.let { remaining ->
-                        AssistChip(onClick = {}, label = { Text(remaining) })
-                    }
-                }
-                TimeFmt.weekday(event.eventTime)?.let { weekday ->
-                    AssistChip(onClick = {}, label = { Text(weekday) })
+                Text(TimeFmt.full(event.eventTime), style = MaterialTheme.typography.labelLarge)
+                if (!upcoming) StatusLabel("已结束")
+                else if (!event.isRead) StatusLabel("未读", highlighted = true)
+                event.myRegistration?.let {
+                    StatusLabel(if (it.isSubstitute) "替补中" else "已报名", highlighted = true)
                 }
             }
-            if (event.myRegistration != null) {
-                Spacer(Modifier.height(4.dp))
+            val title = event.opponent?.takeIf { it.isNotBlank() }?.let {
+                listOfNotNull(event.name?.name ?: event.customName, "对阵 $it").joinToString(" · ")
+            } ?: event.title
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            val left = deadlineSeconds(event.eventTime, upcoming)
+            Text(
+                listOfNotNull(event.nature.name, event.map?.name, event.format,
+                    TimeFmt.weekday(event.eventTime), left?.let(::deadlineText),
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            RegistrationProgress(event.totalRegistered, event.requiredCount, event.totalSubstitutes)
+            if (event.squads.isNotEmpty()) {
                 Text(
-                    if (event.myRegistration.isSubstitute) "我已报名（替补）" else "我已报名",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    "分队　" + event.squads.joinToString("　") { "${it.registeredCount}/${it.capacity}" },
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                 )
             }
         }
+    }
+}
+
+// 进度条固定为 20 人，赛事需求和实际人数仍按接口原值展示。
+private const val BAR_CAPACITY = 20
+
+internal class RegistrationBar(count: Int, substitutes: Int) {
+    val registered = count.coerceIn(0, BAR_CAPACITY)
+    val reserves = substitutes.coerceIn(0, BAR_CAPACITY - registered)
+    val empty = BAR_CAPACITY - registered - reserves
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RegistrationProgress(count: Int, required: Int, substitutes: Int) {
+    val colors = MaterialTheme.colorScheme
+    val reserveColor = colors.primary.copy(alpha = 0.46f).compositeOver(colors.surfaceContainerLow)
+    val bar = RegistrationBar(count, substitutes)
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            RegistrationLabel("报名 $count/$required", colors.primary)
+            if (substitutes > 0) RegistrationLabel("替补 $substitutes", reserveColor)
+        }
+        Row(Modifier.fillMaxWidth().height(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (bar.registered > 0) {
+                Spacer(Modifier.weight(bar.registered.toFloat()).height(6.dp).background(colors.primary, CircleShape))
+            }
+            if (bar.reserves > 0) {
+                Spacer(Modifier.weight(bar.reserves.toFloat()).height(6.dp).background(reserveColor, CircleShape))
+            }
+            if (bar.empty > 0) {
+                Spacer(Modifier.weight(bar.empty.toFloat()).height(6.dp)
+                    .background(colors.surfaceContainerHighest, CircleShape))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RegistrationLabel(text: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Spacer(Modifier.size(8.dp).background(color, CircleShape))
+        Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -101,39 +166,27 @@ fun EventCard(event: EventSummary, onClick: () -> Unit, modifier: Modifier = Mod
 @Composable
 fun EventsScreen(
     repo: Repo,
+    dual: Boolean,
+    onRefresh: () -> Unit,
     isAdmin: Boolean,
     openEvent: (String) -> Unit,
     createEvent: () -> Unit,
     refreshToken: Int,
+    bottomClearance: Dp,
 ) {
     // 记住所在筛选页：从详情返回后不跳回“即将进行”
-    var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-    var events by remember { mutableStateOf<List<EventSummary>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    // 请求发在 LaunchedEffect 的协程里（而不是转 scope.launch）：
-    // tab/refresh 变化时旧请求随 key 一起取消，避免旧响应覆盖新数据
-    suspend fun loadOnce() {
-        val status = if (tab == 0) "UPCOMING" else "ARCHIVED"
-        try {
-            events = repo.events(status)
-            error = null
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = e.message
-        }
-    }
-    fun load() { scope.launch { loadOnce() } }
-    LaunchedEffect(tab, refreshToken) { loadOnce() }
+    var selectedTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    val tab = if (dual && selectedTab == 3) 2 else selectedTab
+    var offlineList by remember(tab) { mutableStateOf(false) }
+    val status = when (tab) { 0 -> "UPCOMING"; 1 -> "ARCHIVED"; else -> "ALL" }
 
     Scaffold(
         // 外层 MainTabs 的 Scaffold 已处理状态栏内边距，这里置 0 避免顶部双重留白
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (isAdmin && tab == 0) {
+            if (isAdmin && tab == 0 && !offlineList) {
                 ExtendedFloatingActionButton(
+                    modifier = Modifier.padding(bottom = bottomClearance),
                     onClick = createEvent,
                     icon = { Icon(Icons.Default.Add, null) },
                     text = { Text("创建比赛") },
@@ -142,41 +195,78 @@ fun EventsScreen(
         }
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            SecondaryTabRow(selectedTabIndex = tab) {
-                Tab(tab == 0, onClick = { tab = 0 }, text = { Text("即将进行") })
-                Tab(tab == 1, onClick = { tab = 1 }, text = { Text("已结束") })
+            if (dual) {
+                ListTabs(tab, "即将进行", "已结束", "全部") { selectedTab = it }
+            } else {
+                ListTabs(tab, "即将进行", "已结束", "全部", "日历") { selectedTab = it }
             }
-            val list = events
-            ContentStateTransition(
-                state = when {
-                    error != null -> ContentState.ERROR
-                    list == null -> ContentState.LOADING
-                    list.isEmpty() -> ContentState.EMPTY
-                    else -> ContentState.CONTENT
-                },
-                modifier = Modifier.fillMaxSize(),
-            ) { state ->
-                when (state) {
-                    ContentState.ERROR -> ErrorBox(error ?: "", retry = { load() })
-                    ContentState.LOADING -> LoadingBox()
-                    ContentState.EMPTY -> EmptyBox(if (tab == 0) "暂无即将进行的比赛" else "暂无历史比赛")
-                    ContentState.CONTENT -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(list.orEmpty(), key = { it.id }) { e ->
-                            EventCard(
-                                event = e,
-                                onClick = { openEvent(e.id) },
-                                modifier = Modifier.animateItem(),
-                            )
-                        }
-                    }
-                }
-            }
+            EventsFeed(
+                repo = repo, status = status, calendar = tab == 3,
+                showUpcomingFilter = !dual,
+                openEvent = openEvent,
+                refreshToken = refreshToken, onRefresh = onRefresh,
+                bottom = bottomClearance + if (isAdmin && tab == 0) 88.dp else 16.dp,
+                onOffline = { offlineList = it },
+            )
         }
     }
+}
+
+// 手机日历与双栏右侧使用同一个月视图。仅整月和即将进行的完整数据可按个人过滤。
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun EventsFeed(
+    repo: Repo,
+    status: String,
+    calendar: Boolean,
+    openEvent: (String) -> Unit,
+    refreshToken: Int,
+    onRefresh: () -> Unit,
+    bottom: Dp,
+    showUpcomingFilter: Boolean = false,
+    onOffline: (Boolean) -> Unit = {},
+) {
+    var monthText by rememberSaveable { mutableStateOf(YearMonth.now(squadZone).toString()) }
+    var day by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var mine by rememberSaveable { mutableStateOf(false) }
+    val canFilter = calendar || (showUpcomingFilter && status == "UPCOMING")
+    val personal = canFilter && mine
+    val month = YearMonth.parse(monthText)
+    FeedList<EventSummary>(
+        query = if (calendar) "month:$month" else status,
+        refreshToken = refreshToken, top = 0.dp, bottom = bottom,
+        empty = when {
+            personal -> "暂无已报名赛事"
+            status == "ARCHIVED" -> "暂无历史比赛"
+            status == "UPCOMING" -> "暂无即将进行的比赛"
+            else -> "暂无赛事"
+        },
+        load = { repo.eventPage(status, it, if (calendar) monthText else null) },
+        onOffline = onOffline,
+        id = { it.id },
+        filter = { (!personal || it.myRegistration != null) &&
+            (!calendar || day == 0 || it.date()?.dayOfMonth == day) },
+        header = { events ->
+            Column {
+                if (canFilter) FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = mine, onClick = { mine = !mine }, label = { Text("我的赛程") },
+                    )
+                    if (calendar) IconButton(onClick = onRefresh) {
+                        Icon(Icons.Default.Refresh, "刷新赛程")
+                    }
+                }
+                if (calendar) CalendarHeader(
+                    month, day, events.filter { !mine || it.myRegistration != null },
+                    onMonth = { monthText = it.toString(); day = 0 }, onDay = { day = it },
+                )
+            }
+        },
+    ) { event -> EventCard(event, { openEvent(event.id) }) }
 }
 
 // ============ 赛事详情（手机端带顶栏） ============
@@ -237,46 +327,61 @@ fun EventDetailContent(
     myUserId: String,
     serverBase: String,
     onBack: (() -> Unit)?,
-    onDeleted: (() -> Unit)? = null,
     onEdit: (String) -> Unit,
     onAssign: (String) -> Unit,
     onChanged: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomClearance: Dp = 0.dp,
+    onDeleted: (() -> Unit)? = null,
 ) {
-    var detail by remember { mutableStateOf<EventDetail?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var detail by remember(eventId) { mutableStateOf<EventDetail?>(null) }
+    var offline by remember(eventId) { mutableStateOf<Long?>(null) }
+    var error by remember(eventId) { mutableStateOf<String?>(null) }
+    var adding by rememberSaveable(eventId) { mutableStateOf(false) }
+    var loading by remember(eventId) { mutableStateOf(false) }
+    var saving by remember(eventId) { mutableStateOf(false) }
+    val busy = saving || loading
+    var message by remember(eventId) { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmArchive by remember { mutableStateOf<Boolean?>(null) }
     val scope = rememberCoroutineScope()
 
     fun load() {
+        if (loading) return
+        loading = true
         scope.launch {
             try {
-                detail = repo.eventDetail(eventId)
+                val snapshot = repo.eventSnapshot(eventId)
+                detail = snapshot.value
+                offline = snapshot.offlineSince
                 error = null
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                error = e.message
+                error = (e as? ApiException)?.message ?: "名单刷新失败，请重试"
+            } finally {
+                loading = false
             }
         }
     }
     LaunchedEffect(eventId) { load() }
 
     fun act(block: suspend () -> String?) {
-        busy = true
+        saving = true
         scope.launch {
             try {
                 val msg = block()
                 message = msg
                 load()
                 onChanged()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
                 message = e.message
             } catch (e: Exception) {
                 message = "网络错误"
             } finally {
-                busy = false
+                saving = false
             }
         }
     }
@@ -289,6 +394,7 @@ fun EventDetailContent(
             modifier = modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .padding(bottom = bottomClearance)
                 .padding(16.dp),
         ) {
             // 手机端独立打开时显示返回箭头（双栏模式下 onBack 为空，不显示）
@@ -303,28 +409,20 @@ fun EventDetailContent(
                     }
                 }
             }
+            offline?.let { OfflineBanner(it, ::load) }
+            val left = deadlineSeconds(d.eventTime, d.status == "UPCOMING")
+            val canRegister = offline == null && d.status == "UPCOMING" && (left == null || left > 0)
             Text(d.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (d.map != null) AssistChip(onClick = {}, label = { Text(d.map.name) })
-                if (d.format != null) AssistChip(onClick = {}, label = { Text(d.format) })
-                AssistChip(
-                    onClick = {},
-                    label = { Text("正式 ${d.totalRegistered}/${d.requiredCount} · 替补 ${d.totalSubstitutes}") },
-                )
-                if (d.status == "UPCOMING") {
-                    TimeFmt.remainingLabel(d.eventTime)?.let { remaining ->
-                        AssistChip(onClick = {}, label = { Text(remaining) })
-                    }
-                }
-                TimeFmt.weekday(d.eventTime)?.let { weekday ->
-                    AssistChip(onClick = {}, label = { Text(weekday) })
-                }
-            }
+            Text(
+                listOfNotNull(d.map?.name, d.format, TimeFmt.weekday(d.eventTime),
+                    left?.let(::deadlineText),
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            RegistrationProgress(d.totalRegistered, d.requiredCount, d.totalSubstitutes)
+            Spacer(Modifier.height(8.dp))
             if (d.opponent != null) {
                 Spacer(Modifier.height(4.dp))
                 Text("对手：${d.opponent}", style = MaterialTheme.typography.bodyMedium)
@@ -347,9 +445,9 @@ fun EventDetailContent(
                         Spacer(Modifier.height(8.dp))
                         Button(
                             onClick = {
-                                if (myRegId != null) act { repo.cancelRegistration(myRegId); "已取消报名" }
+                                if (myRegId != null) act { repo.cancelRegistration(d.id, myRegId); "已取消报名" }
                             },
-                            enabled = !busy && d.status == "UPCOMING" && myRegId != null,
+                            enabled = !busy && canRegister && myRegId != null,
                         ) { Text("取消报名") }
                     }
                 }
@@ -372,7 +470,7 @@ fun EventDetailContent(
                                     MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             )
                         }
-                        if (mine == null && d.status == "UPCOMING" && squad.members.size < squad.capacity) {
+                        if (mine == null && canRegister && squad.members.size < squad.capacity) {
                             Button(
                                 onClick = {
                                     act {
@@ -406,7 +504,7 @@ fun EventDetailContent(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    if (mine == null && d.status == "UPCOMING") {
+                    if (mine == null && canRegister) {
                         Button(
                             onClick = {
                                 act {
@@ -418,6 +516,16 @@ fun EventDetailContent(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         ) { Text("加入替补") }
                     }
+                    if (isAdmin && canRegister && left != null) {
+                        OutlinedButton(
+                            onClick = { adding = true },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        ) {
+                            Icon(Icons.Default.Settings, null)
+                            Text("管理替补池队员")
+                        }
+                    }
                     for (m in d.substitutes) MemberLine(m)
                     if (d.substitutes.isEmpty()) {
                         Text("暂无替补", style = MaterialTheme.typography.bodySmall,
@@ -427,7 +535,7 @@ fun EventDetailContent(
             }
 
             // ---- 管理员操作 ----
-            if (isAdmin) {
+            if (isAdmin && offline == null) {
                 Spacer(Modifier.height(16.dp))
                 Text("管理员操作", style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -455,6 +563,20 @@ fun EventDetailContent(
         }
     }
 
+    if (adding && isAdmin && d != null && offline == null) {
+        SubstitutePicker(
+            event = d,
+            loadMembers = repo::substituteCandidates,
+            submit = { repo.addSubstitutes(d.id, it) },
+            remove = { repo.removeSubstitute(d.id, it) },
+            onDismiss = { adding = false },
+            onRefresh = {
+                message = null
+                load()
+                onChanged()
+            },
+        )
+    }
     if (confirmDelete) {
         ConfirmDialog(
             title = "删除比赛",
@@ -464,7 +586,7 @@ fun EventDetailContent(
             onConfirm = {
                 confirmDelete = false
                 val id = d?.id ?: return@ConfirmDialog
-                busy = true
+                saving = true
                 scope.launch {
                     try {
                         repo.deleteEvent(id)
@@ -475,7 +597,7 @@ fun EventDetailContent(
                     } catch (e: Exception) {
                         message = "网络错误"
                     } finally {
-                        busy = false
+                        saving = false
                     }
                 }
             },

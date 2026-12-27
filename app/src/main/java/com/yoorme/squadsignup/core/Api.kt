@@ -13,6 +13,7 @@ import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -33,10 +34,46 @@ interface SquadApi {
     suspend fun events(
         @Query("status") status: String = "UPCOMING",
         @Query("id") id: String? = null,
+        @Query("order") order: String? = null,
     ): ApiEnvelope<List<EventSummary>>
 
     @GET("api/events")
+    suspend fun eventFeed(
+        @Query("status") status: String,
+        @Query("page") page: Int?,
+        @Query("month") month: String?,
+    ): ApiEnvelope<kotlinx.serialization.json.JsonElement>
+
+    @GET("api/events")
     suspend fun eventDetail(@Query("id") id: String): ApiEnvelope<EventDetail>
+
+    @GET("api/events/polls")
+    suspend fun pollPage(
+        @Query("closed") closed: Boolean,
+        @Query("page") page: Int,
+        @Query("archived") archived: Boolean? = null,
+    ): ApiEnvelope<FeedPage<PollSummary>>
+
+    @GET("api/events/polls")
+    suspend fun pollDetail(@Query("id") id: String): ApiEnvelope<PollDetail>
+
+    @POST("api/events/polls")
+    suspend fun createPoll(@Body body: CreatePollRequest): ApiEnvelope<PollDetail>
+
+    @PUT("api/events/polls")
+    suspend fun votePoll(@Body body: VotePollRequest): ApiEnvelope<PollDetail>
+
+    @PATCH("api/events/polls")
+    suspend fun closePoll(@Body body: ClosePollRequest): ApiEnvelope<PollDetail>
+
+    @PATCH("api/events/polls")
+    suspend fun editPoll(@Body body: EditPollRequest): ApiEnvelope<PollDetail>
+
+    @PATCH("api/events/polls")
+    suspend fun archivePoll(@Body body: ArchivePollRequest): ApiEnvelope<PollDetail>
+
+    @DELETE("api/events/polls")
+    suspend fun deletePoll(@Query("id") id: String): ApiEnvelope<SimpleOk>
 
     @POST("api/events")
     suspend fun createEvent(@Body body: EventCreateRequest): ApiEnvelope<EventIdResponse>
@@ -50,6 +87,15 @@ interface SquadApi {
     @PATCH("api/events/assign")
     suspend fun assign(@Body body: AssignRequest): ApiEnvelope<SimpleOk>
 
+    @POST("api/admin/events/substitutes")
+    suspend fun addSubstitutes(@Body body: AddSubstitutesRequest): ApiEnvelope<AddSubstitutesResult>
+
+    @DELETE("api/admin/events/substitutes")
+    suspend fun removeSubstitute(
+        @Query("eventId") eventId: String,
+        @Query("registrationId") registrationId: String,
+    ): ApiEnvelope<SimpleOk>
+
     @POST("api/events/register")
     suspend fun registerEvent(@Body body: RegisterEventRequest): ApiEnvelope<RegisterEventResponse>
 
@@ -58,7 +104,10 @@ interface SquadApi {
 
     // ---- 公告 ----
     @GET("api/announcements")
-    suspend fun announcements(@Query("status") status: String = "normal"): ApiEnvelope<List<AnnouncementSummary>>
+    suspend fun announcementFeed(
+        @Query("status") status: String,
+        @Query("page") page: Int,
+    ): ApiEnvelope<kotlinx.serialization.json.JsonElement>
 
     @GET("api/announcements")
     suspend fun announcementDetail(
@@ -163,6 +212,12 @@ interface SquadApi {
 
 @kotlinx.serialization.Serializable
 data class EventIdResponse(val id: String)
+
+@kotlinx.serialization.Serializable
+data class AddSubstitutesRequest(val eventId: String, val userIds: List<String>)
+
+@kotlinx.serialization.Serializable
+data class AddSubstitutesResult(val added: Int, val skipped: Int)
 
 @kotlinx.serialization.Serializable
 data class UploadResponse(val path: String)

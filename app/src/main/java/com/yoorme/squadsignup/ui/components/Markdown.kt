@@ -176,7 +176,7 @@ private fun MarkdownImage(
         modifier
     }
     AsyncImage(
-        model = full,
+        model = if (url.startsWith("/uploads/") && '?' !in url) "$full?thumb=1" else full,
         contentDescription = description,
         modifier = interaction,
     )
