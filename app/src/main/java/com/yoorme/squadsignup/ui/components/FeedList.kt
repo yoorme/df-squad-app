@@ -73,7 +73,7 @@ internal fun <T> FeedList(
             val data = snapshot.value
             val visible = data.items.filter(filter)
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().contentEnter(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 16.dp, bottom = bottom),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

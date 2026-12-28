@@ -58,6 +58,7 @@ import com.yoorme.squadsignup.core.SessionUser
 import com.yoorme.squadsignup.core.TimeFmt
 import com.yoorme.squadsignup.ui.components.ErrorBox
 import com.yoorme.squadsignup.ui.components.LoadingBox
+import com.yoorme.squadsignup.ui.components.contentEnter
 import com.yoorme.squadsignup.ui.components.PrefixedInput
 import com.yoorme.squadsignup.ui.components.StatusLabel
 import kotlinx.coroutines.launch
@@ -108,6 +109,7 @@ fun MeScreen(
     Column(
         Modifier
             .fillMaxSize()
+            .contentEnter()
             .verticalScroll(rememberScrollState())
             .padding(top = topClearance, bottom = bottomClearance)
             .padding(16.dp),

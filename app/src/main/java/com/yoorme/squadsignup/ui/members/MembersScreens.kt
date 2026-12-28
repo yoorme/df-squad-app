@@ -4,12 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -39,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
@@ -87,7 +91,7 @@ fun MembersScreen(repo: Repo, bottomClearance: Dp, openMember: (String) -> Unit)
         SearchField(
             value = query,
             onValueChange = { query = it },
-            placeholder = "搜索昵称、能力、职责或干员",
+            placeholder = "搜索昵称、职责、能力或擅长干员",
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
         val source = members
@@ -133,27 +137,41 @@ fun MembersScreen(repo: Repo, bottomClearance: Dp, openMember: (String) -> Unit)
 }
 
 @Composable
-private fun MemberCard(member: MemberProfile, modifier: Modifier, open: () -> Unit) {
+internal fun MemberCard(member: MemberProfile, modifier: Modifier, open: () -> Unit) {
     Card(onClick = open, modifier = modifier) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(member.username, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
             val role = if (member.role == "ADMIN") "管理员" else "队员"
             Text("$role · ${TimeFmt.full(member.createdAt).take(10)} 加入",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            MemberAttribute("步兵", member.abilities.filter { it.category == "INFANTRY" }.map { it.name })
-            MemberAttribute("载具", member.abilities.filter { it.category == "VEHICLE" }.map { it.name })
-            MemberAttribute("职责", member.duties.map { it.name }.filterNot { it == "无" })
-            MemberAttribute("干员", member.operators.map { it.name })
+            MemberAttribute("职责", member.duties.map { it.name })
+            MemberAttribute("能力", member.abilities.map { it.name })
+            MemberAttribute("擅长干员", member.operators.map { it.name })
         }
     }
 }
 
 @Composable
 private fun MemberAttribute(label: String, values: List<String>) {
-    if (values.isEmpty()) return
+    val tags = values.filter { it.isNotBlank() && it != "无" }
+    if (tags.isEmpty()) return
+    val style = MaterialTheme.typography.labelMedium
+    val labelWidth = with(LocalDensity.current) { style.fontSize.toDp() * 4.5f }
+    // 两列使用相同的行高和上下内边距，换行时标题仍对准第一行。
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-        ProfileTags(values)
+        Text(label, Modifier.width(labelWidth).padding(vertical = 4.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            tags.forEach { tag ->
+                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.primaryContainer) {
+                    Text(tag, Modifier.padding(horizontal = 9.dp, vertical = 4.dp), style = style)
+                }
+            }
+        }
     }
 }
 

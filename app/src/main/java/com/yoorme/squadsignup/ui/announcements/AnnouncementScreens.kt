@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -95,6 +96,8 @@ import com.yoorme.squadsignup.core.Snapshot
 import com.yoorme.squadsignup.core.SquadServer
 import com.yoorme.squadsignup.core.TimeFmt
 import com.yoorme.squadsignup.ui.components.ConfirmDialog
+import com.yoorme.squadsignup.ui.components.DelayedProgress
+import com.yoorme.squadsignup.ui.components.contentEnter
 import com.yoorme.squadsignup.ui.components.ErrorBox
 import com.yoorme.squadsignup.ui.components.FullScreenImageViewer
 import com.yoorme.squadsignup.ui.components.LabeledTextField
@@ -126,52 +129,35 @@ fun AnnouncementsScreen(
     var pollsOffline by remember { mutableStateOf(false) }
     val status = if (tab == 1 && isAdmin) "archived" else "normal"
     val effectivePollTab = if (isAdmin) pollTab else pollTab.coerceAtMost(1)
-    val pollCanCreate = isAdmin && effectivePollTab == 0 && !pollsOffline
+    val announcementCanCreate = isAdmin && !onlyPolls && tab == 0 && !offlineList
+    val pollCanCreate = isAdmin && !pollsOffline && (if (onlyPolls) effectivePollTab == 0 else tab == 0)
+    val listBottom = bottomClearance + when {
+        announcementCanCreate && pollCanCreate -> 156.dp
+        announcementCanCreate || pollCanCreate -> 88.dp
+        else -> 16.dp
+    }
 
     Scaffold(
         // 外层已处理状态栏内边距，置 0 避免顶部双重留白
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (onlyPolls) {
-                if (pollCanCreate) ExtendedFloatingActionButton(
-                    modifier = Modifier.padding(bottom = bottomClearance),
-                    onClick = createPoll,
-                    icon = { Icon(Icons.Default.Add, null) },
-                    text = { Text("发起时间统计") },
-                )
-            } else if (isAdmin && tab == 0 && !offlineList) {
-                ExtendedFloatingActionButton(
-                    modifier = Modifier.padding(bottom = bottomClearance),
-                    onClick = createAnnouncement,
-                    icon = { Icon(Icons.Default.Add, null) },
-                    text = { Text("发布公告") },
-                )
-            }
+            PublishActions(
+                createAnnouncement = createAnnouncement.takeIf { announcementCanCreate },
+                createPoll = createPoll.takeIf { pollCanCreate },
+                modifier = Modifier.padding(bottom = bottomClearance),
+            )
         }
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(
+            FilterChip(
+                modifier = Modifier.padding(
                     start = 16.dp, end = 16.dp, top = topClearance + 8.dp, bottom = 4.dp,
                 ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // 默认公告与时间统计同列显示；选中后只显示时间统计，再点恢复。
-                FilterChip(
-                    selected = onlyPolls,
-                    onClick = { onlyPolls = !onlyPolls },
-                    label = { Text("时间统计") },
-                    leadingIcon = { Icon(Icons.Default.Poll, null, Modifier.size(18.dp)) },
-                )
-                if (!onlyPolls && isAdmin && status == "normal" && !pollsOffline) {
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = createPoll) {
-                        Icon(Icons.Default.Add, null, Modifier.size(18.dp))
-                        Text("发起时间统计", Modifier.padding(start = 4.dp))
-                    }
-                }
-            }
+                selected = onlyPolls,
+                onClick = { onlyPolls = !onlyPolls },
+                label = { Text("仅显示时间统计") },
+                leadingIcon = { Icon(Icons.Default.Poll, null, Modifier.size(18.dp)) },
+            )
             if (onlyPolls) {
                 if (isAdmin) {
                     ListTabs(pollTab, "进行中", "已结束", "已归档") { pollTab = it }
@@ -182,7 +168,7 @@ fun AnnouncementsScreen(
                     query = "announcement-polls:$effectivePollTab",
                     refreshToken = refreshToken,
                     top = 0.dp,
-                    bottom = bottomClearance + if (pollCanCreate) 88.dp else 16.dp,
+                    bottom = listBottom,
                     empty = when (effectivePollTab) {
                         2 -> "暂无已归档的时间统计"
                         1 -> "暂无已结束的时间统计"
@@ -210,12 +196,35 @@ fun AnnouncementsScreen(
                     openAnnouncement = openAnnouncement,
                     openPoll = openPoll,
                     top = 0.dp,
-                    bottom = bottomClearance + if (isAdmin && tab == 0) 88.dp else 16.dp,
+                    bottom = listBottom,
                     onAnnouncementsOffline = { offlineList = it },
                     onPollsOffline = { pollsOffline = it },
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun PublishActions(
+    createAnnouncement: (() -> Unit)?,
+    createPoll: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    if (createAnnouncement == null && createPoll == null) return
+    Column(modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (createAnnouncement != null) ExtendedFloatingActionButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = createAnnouncement,
+            icon = { Icon(Icons.Default.Add, null) },
+            text = { Text("发布公告") },
+        )
+        if (createPoll != null) ExtendedFloatingActionButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = createPoll,
+            icon = { Icon(Icons.Default.Add, null) },
+            text = { Text("发布时间统计") },
+        )
     }
 }
 
@@ -275,46 +284,48 @@ internal fun CombinedAnnouncementsPolls(
     val pollSnap = pollResult
     val annPending = annSnap == null && annFailure == null
     val pollPending = showPolls && pollSnap == null && pollFailure == null
-    if (annPending && (!showPolls || pollPending)) {
-        LoadingBox()
-        return
-    }
     val annItems = annSnap?.value?.items.orEmpty().takeIf { annFailure == null }.orEmpty()
     val pollItems = pollSnap?.value?.items.orEmpty().takeIf { pollFailure == null }.orEmpty()
     val bothEmpty = !annPending && !pollPending && annFailure == null && pollFailure == null &&
         annItems.isEmpty() && pollItems.isEmpty()
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 16.dp, bottom = bottom),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        val cachedAt = annSnap?.offlineSince ?: pollSnap?.offlineSince
-        if (cachedAt != null) item(key = "offline") { OfflineBanner(cachedAt) { annRetry++; pollRetry++ } }
-        if (annPending) item(key = "ann-loading") { CircularProgressIndicator() }
-        if (annFailure != null) item(key = "ann-error") {
-            InlineLoadError(annFailure.orEmpty()) { annRetry++ }
-        }
-        if (bothEmpty) item(key = "empty") {
-            Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    if (status == "archived") "暂无已归档公告" else "暂无公告",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 16.dp, bottom = bottom),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val cachedAt = annSnap?.offlineSince ?: pollSnap?.offlineSince
+            if (cachedAt != null) item(key = "offline") { OfflineBanner(cachedAt) { annRetry++; pollRetry++ } }
+            if (annFailure != null) item(key = "ann-error") {
+                InlineLoadError(annFailure.orEmpty()) { annRetry++ }
+            }
+            if (bothEmpty) item(key = "empty") {
+                Box(Modifier.fillMaxWidth().contentEnter().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (status == "archived") "暂无已归档公告" else "暂无公告",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(annItems, key = { "ann:${it.id}" }) { item ->
+                AnnouncementCard(item, { openAnnouncement(item.id) }, Modifier.animateItem())
+            }
+            if (annSnap?.value?.hasNext == true || annPage > 1) item(key = "ann-pager") {
+                FeedPagerRow(annPage, annSnap?.value?.hasNext == true, { annPage-- }, { annPage++ })
+            }
+            if (pollFailure != null) item(key = "poll-error") {
+                InlineLoadError(pollFailure.orEmpty()) { pollRetry++ }
+            }
+            items(pollItems, key = { "poll:${it.id}" }) { poll ->
+                PollCard(poll, Modifier.animateItem()) { openPoll(poll.id) }
+            }
+            if (showPolls && (pollSnap?.value?.hasNext == true || pollPage > 1)) item(key = "poll-pager") {
+                FeedPagerRow(pollPage, pollSnap?.value?.hasNext == true, { pollPage-- }, { pollPage++ })
             }
         }
-        items(annItems, key = { "ann:${it.id}" }) { item -> AnnouncementCard(item, { openAnnouncement(item.id) }) }
-        if (annSnap?.value?.hasNext == true || annPage > 1) item(key = "ann-pager") {
-            FeedPagerRow(annPage, annSnap?.value?.hasNext == true, { annPage-- }, { annPage++ })
-        }
-        if (pollPending) item(key = "poll-loading") { CircularProgressIndicator() }
-        if (pollFailure != null) item(key = "poll-error") {
-            InlineLoadError(pollFailure.orEmpty()) { pollRetry++ }
-        }
-        items(pollItems, key = { "poll:${it.id}" }) { poll -> PollCard(poll) { openPoll(poll.id) } }
-        if (showPolls && (pollSnap?.value?.hasNext == true || pollPage > 1)) item(key = "poll-pager") {
-            FeedPagerRow(pollPage, pollSnap?.value?.hasNext == true, { pollPage-- }, { pollPage++ })
-        }
+        // 两个请求共用一条进度线，覆盖在列表上方，不占用列表行或推移已到达的卡片。
+        if (annPending || pollPending) DelayedProgress(Modifier.fillMaxWidth())
     }
 }
 

@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -122,11 +121,7 @@ fun FullScreenImageViewer(
             model = url,
             contentDescription = "公告图片",
             contentScale = ContentScale.Fit,
-            loading = {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White)
-                }
-            },
+            loading = { LoadingBox() },
             error = {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("图片加载失败", color = Color.White)

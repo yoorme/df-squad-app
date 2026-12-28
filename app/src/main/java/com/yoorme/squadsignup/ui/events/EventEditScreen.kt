@@ -16,7 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.CircularProgressIndicator
+import com.yoorme.squadsignup.ui.components.LoadingBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -146,11 +146,7 @@ fun EventEditScreen(
             loadError != null -> Column(Modifier.padding(padding).padding(16.dp)) {
                 Text(loadError ?: "", color = MaterialTheme.colorScheme.error)
             }
-            tags == null -> Column(
-                Modifier.padding(padding).fillMaxSize(),
-                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) { CircularProgressIndicator() }
+            tags == null -> LoadingBox(Modifier.padding(padding))
             else -> Column(
                 Modifier
                     .padding(padding)
